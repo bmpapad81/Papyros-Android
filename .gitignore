@@ -1,0 +1,10 @@
+# Η κοινή μηχανή του Papyros κατεβαίνει εδώ μόνο κατά το χτίσιμο
+engine/
+node_modules/
+www-android/
+*.apk
+*.apk.sha256
+*.log
+.DS_Store
+.idea/
+.vscode/

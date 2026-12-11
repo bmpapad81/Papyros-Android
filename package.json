@@ -1,0 +1,14 @@
+{
+  "name": "papyros-android",
+  "productName": "Papyros για Android",
+  "description": "Papyros για κινητό και tablet: το κέλυφος Android πάνω στην κοινή μηχανή του Papyros",
+  "author": "Babis-Marios Papadopoulos (bmousis)",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "private": true,
+  "capacitor": {
+    "@capacitor/android": "9.1.1",
+    "@capacitor/cli": "9.1.1",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/core": "9.1.1"
+  }
+}

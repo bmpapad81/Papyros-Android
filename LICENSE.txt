@@ -1,0 +1,68 @@
+ΑΔΕΙΑ ΧΡΗΣΗΣ ΤΕΛΙΚΟΥ ΧΡΗΣΤΗ — PAPYROS
+
+Copyright © 2026 Babis-Marios Papadopoulos (bmousis). Με επιφύλαξη παντός δικαιώματος.
+Επικοινωνία: bmpapad81@gmail.com
+
+Εγκαθιστώντας ή χρησιμοποιώντας το Papyros («το Λογισμικό») αποδέχεσαι τους παρακάτω όρους.
+
+1. Άδεια χρήσης
+   Σου παρέχεται δωρεάν, μη αποκλειστική άδεια να εγκαταστήσεις και να χρησιμοποιείς το
+   Λογισμικό σε όσους υπολογιστές θέλεις, για προσωπική ή επαγγελματική χρήση.
+
+2. Διανομή
+   Μπορείς να μοιράζεσαι δωρεάν τον αμετάβλητο εγκαταστάτη του Λογισμικού. Δεν επιτρέπεται
+   η πώληση, η ενοικίαση ή η διανομή του Λογισμικού έναντι αμοιβής ή σε τροποποιημένη μορφή.
+
+3. Περιορισμοί
+   Χωρίς γραπτή άδεια του δημιουργού δεν επιτρέπεται: η αντιγραφή, τροποποίηση ή χρήση του
+   πηγαίου κώδικα, εν όλω ή εν μέρει, σε άλλο έργο· η αποσυμπίληση ή αντίστροφη μηχανική,
+   εκτός όσο το επιτρέπει ρητά ο νόμος· η αφαίρεση των σημειώσεων πνευματικών δικαιωμάτων.
+   Ο πηγαίος κώδικας δημοσιεύεται μόνο για ανάγνωση.
+
+4. Ιδιωτικότητα
+   Το Λογισμικό επεξεργάζεται τα αρχεία σου τοπικά και δεν τα στέλνει πουθενά. Η μόνη σύνδεση
+   στο διαδίκτυο είναι ο έλεγχος για νέες εκδόσεις στο GitHub, που απενεργοποιείται από τις Ρυθμίσεις.
+
+5. Λογισμικό τρίτων
+   Το Λογισμικό περιλαμβάνει βιβλιοθήκες και γραμματοσειρές ανοιχτού κώδικα, που διέπονται από
+   τις δικές τους άδειες (δες το THIRD_PARTY_NOTICES και το μενού Βοήθεια → Σχετικά).
+
+6. Χωρίς εγγύηση
+   Το Λογισμικό παρέχεται «ως έχει», χωρίς καμία εγγύηση, ρητή ή σιωπηρή, ότι θα λειτουργεί
+   χωρίς σφάλματα ή ότι είναι κατάλληλο για συγκεκριμένο σκοπό. Κράτα αντίγραφα των αρχείων σου.
+
+7. Περιορισμός ευθύνης
+   Στον βαθμό που επιτρέπει ο νόμος, ο δημιουργός δεν ευθύνεται για οποιαδήποτε ζημία, απώλεια
+   δεδομένων ή διαφυγόν κέρδος που προκύπτει από τη χρήση ή την αδυναμία χρήσης του Λογισμικού.
+
+8. Λήξη
+   Η άδεια λήγει αυτόματα αν παραβιάσεις τους όρους της. Τότε πρέπει να απεγκαταστήσεις το Λογισμικό.
+
+9. Εφαρμοστέο δίκαιο
+   Οι όροι διέπονται από το ελληνικό δίκαιο.
+
+-------------------------------------------------------------------------------
+
+END-USER LICENSE AGREEMENT — PAPYROS
+
+Copyright © 2026 Babis-Marios Papadopoulos (bmousis). All rights reserved.
+Contact: bmpapad81@gmail.com
+
+By installing or using Papyros ("the Software") you accept these terms.
+
+1. License: you are granted a free, non-exclusive license to install and use the Software on any
+   number of computers, for personal or commercial use.
+2. Distribution: you may share the unmodified installer free of charge. Selling, renting or
+   distributing the Software for a fee or in modified form is not permitted.
+3. Restrictions: without the author's written permission you may not copy, modify or reuse the
+   source code, in whole or in part; decompile or reverse engineer the Software except as expressly
+   permitted by law; or remove copyright notices. The source code is published for viewing only.
+4. Privacy: the Software processes your files locally and does not send them anywhere. Its only
+   internet connection is the update check on GitHub, which can be turned off in Settings.
+5. Third-party software: open-source components are governed by their own licenses
+   (see THIRD_PARTY_NOTICES and Help → About).
+6. No warranty: the Software is provided "as is", without warranty of any kind.
+7. Limitation of liability: to the extent permitted by law, the author is not liable for any
+   damages, data loss or lost profits arising from the use of or inability to use the Software.
+8. Termination: this license ends automatically if you breach its terms.
+9. Governing law: Greek law.
