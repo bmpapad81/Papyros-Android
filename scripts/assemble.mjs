@@ -16,7 +16,7 @@ const copy = (from, to) => {
   fs.mkdirSync(path.dirname(dst), { recursive: true });
   fs.cpSync(src, dst, { recursive: true });
 };
-for (const f of ['mobile.js', 'mobile.css', 'platform-android.js']) copy(`src/${f}`, `src/${f}`);
+for (const f of ['mobile.js', 'mobile-scan.js', 'mobile-update.js', 'mobile.css', 'platform-android.js']) copy(`src/${f}`, `src/${f}`);
 copy('scripts/android-web.mjs', 'scripts/android-web.mjs');
 copy('capacitor.config.json', 'capacitor.config.json');
 copy('android', 'android');

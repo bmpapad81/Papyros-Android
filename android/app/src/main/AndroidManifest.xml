@@ -61,11 +61,17 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- αυτόματες ενημερώσεις: έλεγχος Wi-Fi και εγκατάσταση της νέας έκδοσης (μετά από επιβεβαίωση του χρήστη) -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- για την ανάγνωση φωναχτά (μηχανή ομιλίας του κινητού) -->
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 </manifest>

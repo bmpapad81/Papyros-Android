@@ -5,6 +5,12 @@ import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentSender;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.os.Build;
+import android.provider.Settings;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
@@ -22,6 +28,16 @@ import android.speech.tts.UtteranceProgressListener;
 import android.util.Base64;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanner;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning;
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -56,10 +72,221 @@ public class PapyrosPlugin extends Plugin {
     private boolean ttsReady = false;
     private final Map<String, PluginCall> speaking = new HashMap<>();
 
+    private ActivityResultLauncher<IntentSenderRequest> scanLauncher;
+    private PluginCall scanCall;
+
     @Override
     public void load() {
         Activity a = getActivity();
         if (a != null) handleIntent(a.getIntent());
+        // ο σαρωτής εγγράφων της Google επιστρέφει το αποτέλεσμα εδώ
+        scanLauncher = getActivity().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+            PluginCall c = scanCall;
+            scanCall = null;
+            if (c == null) return;
+            JSObject r = new JSObject();
+            JSArray pages = new JSArray();
+            if (result.getResultCode() == Activity.RESULT_OK) {
+                GmsDocumentScanningResult res = GmsDocumentScanningResult.fromActivityResultIntent(result.getData());
+                if (res != null && res.getPages() != null) {
+                    for (GmsDocumentScanningResult.Page pg : res.getPages()) {
+                        try { pages.put(copyToCache(pg.getImageUri()).getString("path")); } catch (Exception ignored) { }
+                    }
+                }
+            }
+            r.put("pages", pages);
+            c.resolve(r);
+        });
+    }
+
+    // ---------- Σάρωση με την κάμερα ----------
+    @PluginMethod
+    public void scanDocument(PluginCall call) {
+        try {
+            GmsDocumentScannerOptions opts = new GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(call.getInt("pageLimit", 40))
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build();
+            GmsDocumentScanner scanner = GmsDocumentScanning.getClient(opts);
+            scanner.getStartScanIntent(getActivity())
+                .addOnSuccessListener(sender -> {
+                    scanCall = call;
+                    scanLauncher.launch(new IntentSenderRequest.Builder(sender).build());
+                })
+                .addOnFailureListener(e -> call.reject("unavailable: " + e.getMessage(), "UNAVAILABLE"));
+        } catch (Exception e) {
+            call.reject("unavailable: " + e.getMessage(), "UNAVAILABLE");
+        }
+    }
+
+    // χωρίς Google Play Services: απλή φωτογραφία με την κάμερα του κινητού
+    private File photoFile;
+
+    @PluginMethod
+    public void takePhoto(PluginCall call) {
+        try {
+            File dir = new File(getContext().getCacheDir(), "scan");
+            dir.mkdirs();
+            photoFile = new File(dir, UUID.randomUUID().toString().substring(0, 8) + ".jpg");
+            Uri out = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", photoFile);
+            Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+            i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, out);
+            i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(call, i, "photoResult");
+        } catch (Exception e) {
+            call.reject("Δεν βρέθηκε κάμερα: " + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void photoResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject r = new JSObject();
+        JSArray pages = new JSArray();
+        if (result.getResultCode() == Activity.RESULT_OK && photoFile != null && photoFile.length() > 0) pages.put(photoFile.getAbsolutePath());
+        r.put("pages", pages);
+        call.resolve(r);
+    }
+
+    // ---------- Ενημερώσεις ----------
+    @PluginMethod
+    public void httpGet(PluginCall call) {
+        final String url = call.getString("url");
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("Accept", "application/vnd.github+json, application/json");
+                c.setRequestProperty("User-Agent", "Papyros-Android");
+                c.setInstanceFollowRedirects(true);
+                int code = c.getResponseCode();
+                if (code != 200) throw new Exception("HTTP " + code);
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) { copy(in, bos); }
+                JSObject r = new JSObject();
+                r.put("text", bos.toString("UTF-8"));
+                call.resolve(r);
+            } catch (Exception e) {
+                call.reject("Δεν υπάρχει σύνδεση: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void isWifi(PluginCall call) {
+        boolean wifi = false;
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            NetworkCapabilities nc = n == null ? null : cm.getNetworkCapabilities(n);
+            wifi = nc != null && (nc.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || nc.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET));
+        } catch (Exception ignored) { }
+        JSObject r = new JSObject();
+        r.put("wifi", wifi);
+        call.resolve(r);
+    }
+
+    private volatile boolean downloadCancelled = false;
+
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        final String url = call.getString("url");
+        final String sha = call.getString("sha256", "").toLowerCase(Locale.ROOT);
+        downloadCancelled = false;
+        new Thread(() -> {
+            try {
+                File dir = new File(getContext().getCacheDir(), "update");
+                dir.mkdirs();
+                File out = new File(dir, "papyros-update.apk");
+                HttpURLConnection c = null;
+                String u = url;
+                for (int hop = 0; hop < 6; hop++) {   // οι λήψεις του GitHub περνούν από ανακατεύθυνση σε άλλο διακομιστή
+                    c = (HttpURLConnection) new URL(u).openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(30000);
+                    c.setRequestProperty("User-Agent", "Papyros-Android");
+                    int code = c.getResponseCode();
+                    if (code >= 300 && code < 400) { u = new URL(new URL(u), c.getHeaderField("Location")).toString(); c.disconnect(); continue; }
+                    if (code != 200) throw new Exception("HTTP " + code);
+                    break;
+                }
+                long total = c.getContentLengthLong();
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                long done = 0, lastNote = 0;
+                try (InputStream in = c.getInputStream(); OutputStream os = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        if (downloadCancelled) throw new Exception("cancelled");
+                        os.write(buf, 0, n);
+                        md.update(buf, 0, n);
+                        done += n;
+                        if (done - lastNote > 200000 || done == total) {
+                            lastNote = done;
+                            JSObject p = new JSObject();
+                            p.put("done", done);
+                            p.put("total", total);
+                            notifyListeners("updateProgress", p);
+                        }
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : md.digest()) hex.append(String.format("%02x", b));
+                if (!sha.isEmpty() && !sha.equals(hex.toString())) {
+                    out.delete();
+                    throw new Exception("Το αρχείο της ενημέρωσης δεν είναι σωστό (έλεγχος SHA-256)");
+                }
+                JSObject r = new JSObject();
+                r.put("path", out.getAbsolutePath());
+                call.resolve(r);
+            } catch (Exception e) {
+                if ("cancelled".equals(e.getMessage())) call.reject("cancelled", "CANCELLED");
+                else call.reject(String.valueOf(e.getMessage()));
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        downloadCancelled = true;
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void canInstall(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("allowed", Build.VERSION.SDK_INT < Build.VERSION_CODES.O || getContext().getPackageManager().canRequestPackageInstalls());
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void installApk(PluginCall call) {
+        String path = call.getString("path");
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getActivity().startActivity(s);
+                JSObject r = new JSObject();
+                r.put("needsPermission", true);
+                call.resolve(r);
+                return;
+            }
+            Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", new File(path));
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            JSObject r = new JSObject();
+            r.put("started", true);
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject("Δεν ξεκίνησε η εγκατάσταση: " + e.getMessage());
+        }
     }
 
     @Override
