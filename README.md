@@ -1,0 +1,61 @@
+<h1 align="center">Papyros για Android</h1>
+<p align="center"><b>Διάβασε, σχολίασε, υπόγραψε και μοιράσου τα PDF σου, στο κινητό και στο tablet.</b><br>
+Δωρεάν. Όλη η δουλειά γίνεται στη συσκευή σου: τα έγγραφα δεν ανεβαίνουν πουθενά.</p>
+
+<p align="center"><a href="../../releases"><b>⬇ Λήψη του APK</b></a> · Δοκιμαστική έκδοση 0.1.0 · Android 8.0 ή νεότερο</p>
+
+---
+
+## Λειτουργίες
+- **Άνοιγμα:** PDF από το κινητό, το Drive ή το email, και «Άνοιγμα με → Papyros» από άλλες εφαρμογές
+- **Αρχική:** πρόσφατα αρχεία και καρφίτσωμα
+- **Σχόλια:** επισήμανση, σχέδιο με το δάχτυλο, υπογραφή
+- **Εργαλεία:** οργάνωση σελίδων, συνένωση, μετατροπές, συμπίεση, κωδικός
+- **Κοινοποίηση:** όλο το PDF, μία σελίδα, επιλεγμένες σελίδες ή εικόνες
+- **Εμφάνιση:** θέμα όπως το κινητό, φωτεινό, σκοτεινό ή απόλυτο μαύρο, χρώμα σελίδας (λευκό, σέπια, νυχτερινό), συνεχής κύλιση ή σελίδα-σελίδα
+
+## Εγκατάσταση
+1. Από τη σελίδα [Releases](../../releases), κατέβασε στο κινητό το `Papyros-Android-x.y.z.apk`.
+2. Άνοιξέ το. Αν το κινητό ρωτήσει, επίτρεψε την εγκατάσταση από αυτή την πηγή.
+3. Οι επόμενες εκδόσεις εγκαθίστανται πάνω στην προηγούμενη, χωρίς να χάνονται οι ρυθμίσεις σου.
+
+Το αρχείο `.sha256` κάθε έκδοσης επιτρέπει τον έλεγχο του APK.
+
+## Ιδιωτικότητα
+Χωρίς λογαριασμούς, διαφημίσεις, στατιστικά χρήσης ή αναφορές σφαλμάτων. Τα έγγραφα, οι ρυθμίσεις και οι υπογραφές σου μένουν στη συσκευή σου.
+
+## Για Windows
+Η έκδοση για υπολογιστή είναι το [Papyros για Windows](https://github.com/bmpapad81/papyros).
+
+## Άδεια
+Δωρεάν εφαρμογή κλειστού κώδικα. © 2026 Babis-Marios Papadopoulos (bmousis). Με επιφύλαξη παντός δικαιώματος. Ο κώδικας δημοσιεύεται μόνο για ανάγνωση. Δες την [Άδεια χρήσης](LICENSE.txt) και τις [άδειες τρίτων](THIRD_PARTY_NOTICES.md).
+
+## Επικοινωνία
+bmpapad81@gmail.com. Για θέματα ασφαλείας δες το [SECURITY.md](SECURITY.md).
+
+---
+
+### English
+**Papyros for Android** is a free PDF reader and editor for phones and tablets: open PDFs from your device, Drive or email (or *Open with → Papyros*), annotate, draw, sign, organize pages, merge, convert, compress, password-protect and share. Everything runs on your device; your documents are never uploaded. Download the APK from [Releases](../../releases) (Android 8.0 or newer). This is a beta. For the desktop version, see [Papyros for Windows](https://github.com/bmpapad81/papyros). Free to use, all rights reserved, © 2026 Babis-Marios Papadopoulos (bmousis), bmpapad81@gmail.com.
+
+<details><summary>Για προγραμματιστές</summary>
+
+Η μηχανή επεξεργασίας PDF είναι κοινή με τα Windows και βρίσκεται στο [bmpapad81/papyros](https://github.com/bmpapad81/papyros). Εδώ υπάρχει μόνο ό,τι αφορά το Android:
+
+- `android/`: η εφαρμογή Android (Capacitor) και το πρόσθετο `PapyrosPlugin` (άνοιγμα και αποθήκευση μέσω του συστήματος, «Άνοιγμα με», κοινοποίηση, εκτύπωση, ανάγνωση φωναχτά)
+- `src/mobile.js`, `src/mobile.css`: το κέλυφος για κινητό και tablet
+- `src/platform-android.js`: το επίπεδο πλατφόρμας για Android
+- `scripts/assemble.mjs`: βάζει τα παραπάνω πάνω στη μηχανή
+- `scripts/android-web.mjs`: χτίζει τη σελίδα που μπαίνει στο APK
+
+Τα APK χτίζονται από το GitHub Actions (`.github/workflows/android.yml`) με κάθε αλλαγή στο `main`. Για χτίσιμο πάνω σε συγκεκριμένη έκδοση της μηχανής: Actions → Android → Run workflow → `engine_ref`.
+
+Τοπικά (Node 24, Java 21, Android SDK):
+```
+git clone https://github.com/bmpapad81/papyros engine
+cd engine && npm ci && cd ..
+node scripts/assemble.mjs engine
+cd engine && node build.mjs && node scripts/android-web.mjs && npx cap sync android
+cd android && ./gradlew assembleRelease
+```
+</details>

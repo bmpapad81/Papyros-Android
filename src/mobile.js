@@ -1,0 +1,665 @@
+// Papyros για Android: κέλυφος για κινητό και tablet πάνω στην ίδια «μηχανή» με τα Windows.
+// Φορτώνεται μόνο στο χτίσιμο για Android (βλ. app.js, __ANDROID__).
+import { IO, kv, native, shareFiles, printPdf, keepAwake, onBackButton, moveToBack, Win } from './platform.js';
+import { toast, modal, busy } from './dialogs.js';
+import { escapeXml, fmtBytes } from './core.js';
+import { SystemBars, SystemBarsStyle } from '@capacitor/core';
+
+let A;                           // λειτουργίες της εφαρμογής (app.js)
+const $ = s => document.querySelector(s);
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+
+// μικρά εικονίδια που δεν υπάρχουν στο σετ της εφαρμογής
+const SV = {
+  share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>',
+  more: '<path d="M12 5h.01M12 12h.01M12 19h.01" stroke-width="3"/>',
+  back: '<path d="M15 18l-6-6 6-6"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  pin: '<path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/>',
+  check: '<path d="M5 12l5 5 9-10"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  pages: '<rect x="8" y="3" width="12" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h10"/>',
+  comment: '<path d="M4 5h16v11H9l-5 4z"/>',
+  sign: '<path d="M3 16c3-6 5-9 6-9s-1 8 1 8 3-5 4-5 1 4 3 4h4"/><path d="M3 20h18"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  scan: '<path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3"/><circle cx="12" cy="12" r="3"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9L7 7M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+  save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
+  printer: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+  speaker: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>',
+  form: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h3M13 12h3M8 16h8"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 17l-5-5-9 8"/>',
+  combine: '<rect x="3" y="3" width="10" height="13" rx="1"/><rect x="11" y="8" width="10" height="13" rx="1"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h.01"/>',
+};
+const sv = (n, s = 22) => `<svg class="sv" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SV[n]}</svg>`;
+
+// ---------- Ρυθμίσεις του κινητού ----------
+const pref = {
+  get theme() { return kv.get('theme') || 'system'; },
+  get black() { return kv.get('mBlack') === '1'; },
+  get accent() { return kv.get('mAccent') || 'teal'; },
+  get page() { return kv.get('reading') || ''; },
+  get scroll() { return kv.get('mScroll') || 'scroll'; },
+  get awake() { return kv.get('mAwake') !== '0'; },
+  get resume() { return kv.get('mResume') !== '0'; },
+};
+const ACCENTS = [
+  ['teal', 'Πράσινο Papyros', '#0f766e', '#2dd4bf'], ['blue', 'Μπλε', '#1d5fc4', '#7aa7ff'], ['purple', 'Μωβ', '#6d3fc0', '#b39cff'],
+  ['orange', 'Πορτοκαλί', '#c2540a', '#fb923c'], ['red', 'Κόκκινο', '#b42335', '#f87171'],
+];
+function applyLookPrefs() {
+  const html = document.documentElement;
+  html.dataset.black = pref.black ? '1' : '';
+  const a = ACCENTS.find(x => x[0] === pref.accent) || ACCENTS[0];
+  html.style.setProperty('--m-accent-l', a[2]);
+  html.style.setProperty('--m-accent-d', a[3]);
+  html.dataset.maccent = a[0];
+  statusBar();
+}
+function statusBar() {
+  if (!native) return;
+  const dark = document.documentElement.dataset.theme === 'dark';
+  try { SystemBars.setStyle({ style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light }); } catch { }
+}
+function setTheme(t) {
+  kv.set('theme', t);
+  A.applyTheme(t);
+  applyLookPrefs();
+}
+
+// ---------- Επιστροφή (κουμπί «Πίσω» του κινητού) ----------
+const backStack = [];   // συναρτήσεις που κλείνουν ό,τι είναι ανοιχτό (φύλλα, οθόνες)
+function pushBack(fn) { backStack.push(fn); return () => { const i = backStack.lastIndexOf(fn); if (i >= 0) backStack.splice(i, 1); }; }
+async function onBack() {
+  // ανοιχτά παράθυρα της εφαρμογής (κωδικός, διάλογοι): «Πίσω» = Άκυρο / κλείσιμο
+  if (document.querySelector('.modal-back')) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    return;
+  }
+  if (document.getElementById('dd-menu')) { document.body.click(); return; }
+  if (document.querySelector('.busy')) return;
+  if (backStack.length) { backStack.pop()(); return; }
+  if (!$('#searchbar').classList.contains('hidden')) { $('#search-close').click(); return; }
+  if (document.body.classList.contains('m-mode')) { A.setTool('select'); return; }
+  if (document.body.classList.contains('m-doc')) { await closeDocument(); return; }
+  moveToBack();
+}
+async function closeDocument() {
+  await A.closeDoc();
+}
+
+// ---------- Φύλλα (από κάτω) ----------
+function sheet({ title, body, cls = '', onOpen }) {
+  const back = h(`<div class="m-sheet-back"></div>`);
+  const el = h(`<section class="m-sheet ${cls}" role="dialog" aria-label="${escapeXml(title)}">
+    <div class="m-handle"></div>
+    <div class="m-sheet-head"><h2>${escapeXml(title)}</h2><button class="m-ib" data-x aria-label="Κλείσιμο">${sv('close')}</button></div>
+    <div class="m-sheet-body">${body}</div></section>`);
+  back.appendChild(el);
+  document.body.appendChild(back);
+  let unback = null;
+  const close = () => { unback?.(); back.classList.add('out'); setTimeout(() => back.remove(), 160); };
+  unback = pushBack(() => close());
+  back.addEventListener('click', e => { if (e.target === back) close(); });
+  el.querySelector('[data-x]').addEventListener('click', close);
+  // σύρσιμο προς τα κάτω για κλείσιμο
+  let y0 = null;
+  el.querySelector('.m-handle').addEventListener('pointerdown', e => { y0 = e.clientY; });
+  window.addEventListener('pointerup', e => { if (y0 != null && e.clientY - y0 > 60) close(); y0 = null; }, { once: false });
+  onOpen?.(el, close);
+  return close;
+}
+function actionSheet(title, items) {
+  return new Promise(res => {
+    let done = false;
+    const close = sheet({
+      title, cls: 'm-actions',
+      body: `<div class="m-alist">${items.map((it, i) => it ? `<button class="m-arow ${it.danger ? 'danger' : ''}" data-i="${i}">${it.icon ? sv(it.icon) : ''}<span>${escapeXml(it.label)}</span></button>` : '<hr>').join('')}</div>`,
+      onOpen: (el, cl) => el.querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { done = true; cl(); res(items[+b.dataset.i]); })),
+    });
+    void close;
+    const iv = setInterval(() => { if (!document.querySelector('.m-actions')) { clearInterval(iv); if (!done) res(null); } }, 250);
+  });
+}
+
+// ---------- Αρχική ----------
+function pins() { return kv.getJSON('mPins', []); }
+function setPins(p) { kv.setJSON('mPins', p); }
+function relTime(t) {
+  if (!t) return '';
+  const d = new Date(t), now = new Date();
+  const same = d.toDateString() === now.toDateString();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  const hm = d.toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit' });
+  if (same) return 'Σήμερα, ' + hm;
+  if (d.toDateString() === y.toDateString()) return 'Χθες, ' + hm;
+  return d.toLocaleDateString('el-GR', { day: 'numeric', month: 'short' });
+}
+function renderHome() {
+  const list = $('#m-recent');
+  const p = pins();
+  const r = A.recent();
+  const items = [...r.filter(x => p.includes(x.path)), ...r.filter(x => !p.includes(x.path))];
+  $('#m-recent-head').classList.toggle('hidden', !items.length);
+  $('#m-tip').classList.toggle('hidden', items.length > 3);
+  list.innerHTML = items.length ? items.map((x, i) => `<div class="m-row" data-i="${i}">
+      <button class="m-row-main" data-open="${i}"><span class="m-pdf">PDF</span><span class="m-row-txt">
+        <span class="m-row-name">${p.includes(x.path) ? `<i class="m-pin" aria-label="Καρφιτσωμένο">${sv('pin', 14)}</i>` : ''}${escapeXml(x.name)}</span>
+        <span class="m-row-meta">${p.includes(x.path) ? 'Καρφιτσωμένο · ' : ''}${relTime(x.t)}</span></span></button>
+      <button class="m-ib" data-more="${i}" aria-label="Επιλογές για ${escapeXml(x.name)}">${sv('more', 20)}</button></div>`).join('')
+    : `<div class="m-empty">${sv('file', 36)}<p>Τα PDF που ανοίγεις θα εμφανίζονται εδώ.</p></div>`;
+  list.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openRecent(items[+b.dataset.open])));
+  list.querySelectorAll('[data-more]').forEach(b => b.addEventListener('click', async () => {
+    const it = items[+b.dataset.more];
+    const pinned = pins().includes(it.path);
+    const pick = await actionSheet(it.name, [
+      { icon: 'pin', label: pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή', run: () => setPins(pinned ? pins().filter(x => x !== it.path) : [it.path, ...pins()]) },
+      { icon: 'share', label: 'Κοινοποίηση', run: async () => { try { const f = await IO.readPath(it.path); await shareFiles([{ name: f.name, bytes: f.data }]); } catch { toast('Το αρχείο δεν βρέθηκε', 'error'); } } },
+      { icon: 'trash', label: 'Αφαίρεση από τη λίστα', danger: true, run: () => { kv.setJSON('recent', A.recent().filter(x => x.path !== it.path)); setPins(pins().filter(x => x !== it.path)); } },
+    ]);
+    if (pick) { await pick.run(); renderHome(); }
+  }));
+}
+async function openRecent(it) {
+  try {
+    const f = await IO.readPath(it.path);
+    if (!f) throw new Error();
+    await A.openFiles([f]);
+  } catch {
+    toast('Το αρχείο δεν βρέθηκε ή δεν επιτρέπεται πια η πρόσβαση. Άνοιξέ το ξανά από το «Άνοιγμα PDF».', 'error', 6000);
+    kv.setJSON('recent', A.recent().filter(x => x.path !== it.path));
+    renderHome();
+  }
+}
+
+// ---------- Εργαλεία ----------
+// από τη λίστα των Windows λείπουν μόνο όσα δεν έχουν νόημα με την αφή
+const SKIP = new Set(['present', 'grid', 'tool:loupe', 'tool:snapshot']);
+const EXTRA = [['Εκτύπωση', 'Printer', 'print', ''], ['Κοινοποίηση', null, 'm-share', '']];
+function toolsSheet() {
+  const cats = A.ALL_TOOLS.map(([cat, list]) => [cat, list.filter(t => !SKIP.has(t[2]))]);
+  cats.push(['Αρχείο', EXTRA]);
+  const norm = x => x.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const render = (q, el) => {
+    const nq = norm(q.trim());
+    let html = '';
+    for (const [cat, list] of cats) {
+      const hits = list.filter(t => !nq || norm(A.tr(t[0]) + ' ' + A.tr(t[3] || '') + ' ' + cat).includes(nq));
+      if (!hits.length) continue;
+      html += `<h3 class="m-label">${escapeXml(A.tr(cat))}</h3><div class="m-tiles">${hits.map(t => `<button class="m-tile" data-c="${t[2]}">${t[1] ? A.ico(t[1], 26) : sv('share', 26)}<span>${escapeXml(A.tr(t[0]))}</span></button>`).join('')}</div>`;
+    }
+    el.innerHTML = html || '<div class="m-empty"><p>Δεν βρέθηκε εργαλείο</p></div>';
+  };
+  sheet({
+    title: 'Όλα τα εργαλεία', cls: 'm-tall',
+    body: `<label class="m-search">${sv('search', 18)}<input placeholder="Αναζήτηση εργαλείου…" aria-label="Αναζήτηση εργαλείου"></label><div class="m-tools"></div>`,
+    onOpen: (el, close) => {
+      const body = el.querySelector('.m-tools'), inp = el.querySelector('input');
+      render('', body);
+      inp.addEventListener('input', () => render(inp.value, body));
+      body.addEventListener('click', e => {
+        const c = e.target.closest('.m-tile'); if (!c) return;
+        close();
+        const k = c.dataset.c;
+        setTimeout(() => runCmd(k), 170);
+      });
+    },
+  });
+}
+async function runCmd(k) {
+  if (k === 'm-share') return shareSheet();
+  if (k === 'print') return printDoc();
+  if (k === 'bookmarks' || k === 'comments' || k === 'forms' || k === 'attachments') return openDrawer(k === 'bookmarks' ? 'outline' : k);
+  if (k.startsWith('tool:')) return A.setTool(k.slice(5));
+  return A.cmd(k);
+}
+async function printDoc() {
+  if (!A.S.pages.length) return;
+  A.finishEditing();
+  busy('Προετοιμασία εκτύπωσης…');
+  try { const b = await A.buildPdf(); busy(null); await printPdf(b, A.S.fileName || 'Papyros.pdf'); }
+  catch (e) { toast('Σφάλμα εκτύπωσης: ' + (e?.message || e), 'error'); }
+  finally { busy(null); }
+}
+
+// ---------- Κοινοποίηση ----------
+function parseRange(txt, n) {
+  const out = new Set();
+  for (const part of txt.split(/[,;\s]+/).filter(Boolean)) {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) return null;
+    let a = +m[1], b = m[2] ? +m[2] : a;
+    if (a > b) [a, b] = [b, a];
+    for (let i = Math.max(1, a); i <= Math.min(n, b); i++) out.add(i - 1);
+  }
+  return out.size ? [...out].sort((x, y) => x - y) : null;
+}
+function shareSheet() {
+  const S = A.S;
+  if (!S.pages.length) return;
+  const n = S.pages.length;
+  const radio = (v, title, sub, on) => `<label class="m-opt"><input type="radio" name="what" value="${v}" ${on ? 'checked' : ''}><span class="m-opt-txt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
+  sheet({
+    title: 'Κοινοποίηση',
+    body: `<div class="m-fileline"><span class="m-pdf">PDF</span><span><b>${escapeXml(S.fileName || 'έγγραφο.pdf')}</b><small>${n} ${n === 1 ? 'σελίδα' : 'σελίδες'}</small></span></div>
+      <h3 class="m-label">ΤΙ ΘΑ ΣΤΕΙΛΕΙΣ</h3>
+      <div class="m-opts">
+        ${radio('all', 'Ολόκληρο το PDF', `Όλες οι ${n} σελίδες`, true)}
+        ${radio('page', 'Μόνο αυτή τη σελίδα', `Σελίδα ${S.current + 1}`)}
+        ${radio('range', 'Επιλογή σελίδων…', '<input class="m-range" placeholder="π.χ. 1-3, 5" inputmode="numeric" aria-label="Σελίδες">')}
+        ${radio('img', 'Ως εικόνες (JPG)', 'Μία εικόνα ανά σελίδα')}
+      </div>
+      <label class="m-switch"><span>Με τα σχόλια και τις υπογραφές</span><input type="checkbox" id="m-anns" checked><i></i></label>
+      <label class="m-switch"><span>Μικρότερο μέγεθος<small>Για email και Viber</small></span><input type="checkbox" id="m-small"><i></i></label>
+      <button class="m-btn primary" id="m-go">${sv('share')}Κοινοποίηση</button>
+      <p class="m-note">Ανοίγει η λίστα του Android: email, Viber, Drive, Bluetooth…</p>`,
+    onOpen: (el, close) => {
+      el.querySelector('.m-range').addEventListener('focus', () => { el.querySelector('input[value=range]').checked = true; });
+      el.querySelector('#m-go').addEventListener('click', async () => {
+        const what = el.querySelector('input[name=what]:checked').value;
+        const anns = el.querySelector('#m-anns').checked, small = el.querySelector('#m-small').checked;
+        let idx = S.pages.map((_, i) => i);
+        if (what === 'page') idx = [S.current];
+        if (what === 'range') { idx = parseRange(el.querySelector('.m-range').value, n); if (!idx) { toast('Γράψε σελίδες, π.χ. 1-3, 5', 'warn'); return; } }
+        close();
+        A.finishEditing();
+        busy('Προετοιμασία…');
+        try {
+          let pages = idx.map(i => S.pages[i]);
+          if (!anns) pages = pages.map(p => ({ ...p, anns: [] }));
+          const partial = idx.length !== n;
+          const bytes = await A.buildPdf({ pages, forceNew: partial || !anns, compress: small ? 'medium' : undefined });
+          const base = A.baseName(S.fileName);
+          if (what === 'img') {
+            const files = [];
+            await A.renderPdfPages(bytes, small ? 110 : 150, 'image/jpeg', small ? 0.7 : 0.88, async (i, total, blob) => {
+              busy(`Σελίδα ${i} από ${total}…`);
+              files.push({ name: `${base}_σελ${String(idx[i - 1] + 1).padStart(2, '0')}.jpg`, bytes: new Uint8Array(await blob.arrayBuffer()) });
+            });
+            busy(null);
+            await shareFiles(files);
+          } else {
+            const name = partial ? `${base}_σελίδες.pdf` : (S.fileName || base + '.pdf');
+            busy(null);
+            await shareFiles([{ name, bytes }]);
+          }
+        } catch (e) { console.error(e); toast('Σφάλμα: ' + (e?.message || e), 'error'); }
+        finally { busy(null); }
+      });
+    },
+  });
+}
+
+// ---------- Προβολή (⋮) ----------
+function viewSheet() {
+  const S = A.S;
+  const pc = pref.page;
+  const swatch = (k, label) => `<button class="m-swatch m-sw-${k || 'white'} ${pc === k ? 'on' : ''}" data-page="${k}"><span>Αα</span>${label}</button>`;
+  sheet({
+    title: 'Προβολή',
+    body: `<div class="m-swatches">${swatch('', 'Λευκό')}${swatch('sepia', 'Σέπια')}${swatch('night', 'Νυχτερινό')}</div>
+      <div class="m-seg" role="group" aria-label="Κύλιση"><button data-scroll="scroll" class="${pref.scroll === 'scroll' ? 'on' : ''}">Συνεχής κύλιση</button><button data-scroll="page" class="${pref.scroll === 'page' ? 'on' : ''}">Σελίδα-σελίδα</button></div>
+      <label class="m-switch"><span>Η οθόνη μένει ανοιχτή</span><input type="checkbox" id="m-awake" ${pref.awake ? 'checked' : ''}><i></i></label>
+      <div class="m-alist">
+        <button class="m-arow" data-a="outline">${sv('list')}<span>Περιεχόμενα και σελιδοδείκτες</span>${sv('chev', 18)}</button>
+        <button class="m-arow" data-a="comments">${sv('comment')}<span>Λίστα σχολίων</span>${sv('chev', 18)}</button>
+        <button class="m-arow" data-a="forms">${sv('form')}<span>Πεδία φόρμας</span>${sv('chev', 18)}</button>
+        <button class="m-arow" data-a="read">${sv('speaker')}<span>${A.isReading() ? 'Διακοπή ανάγνωσης' : 'Ανάγνωση φωναχτά'}</span></button>
+        <hr>
+        <button class="m-arow" data-a="saveas">${sv('copy')}<span>Αποθήκευση ως νέο αρχείο…</span></button>
+        <button class="m-arow" data-a="print">${sv('printer')}<span>Εκτύπωση</span></button>
+        <button class="m-arow" data-a="close">${sv('close')}<span>Κλείσιμο εγγράφου</span></button>
+        <hr>
+        <button class="m-arow" data-a="settings">${sv('settings')}<span>Όλες οι ρυθμίσεις</span>${sv('chev', 18)}</button>
+      </div>`,
+    onOpen: (el, close) => {
+      el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => {
+        A.setReading(b.dataset.page, kv);
+        el.querySelectorAll('[data-page]').forEach(x => x.classList.toggle('on', x === b));
+      }));
+      el.querySelectorAll('[data-scroll]').forEach(b => b.addEventListener('click', () => {
+        kv.set('mScroll', b.dataset.scroll); A.setViewMode(b.dataset.scroll === 'page' ? 'page' : 'scroll');
+        el.querySelectorAll('[data-scroll]').forEach(x => x.classList.toggle('on', x === b));
+      }));
+      el.querySelector('#m-awake').addEventListener('change', e => { kv.set('mAwake', e.target.checked ? '1' : '0'); syncAwake(); });
+      el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', () => {
+        close();
+        const a = b.dataset.a;
+        setTimeout(() => {
+          if (a === 'outline' || a === 'comments' || a === 'forms') openDrawer(a);
+          else if (a === 'read') A.readAloud(A.scrollToPage);
+          else if (a === 'saveas') A.save(true);
+          else if (a === 'print') printDoc();
+          else if (a === 'close') closeDocument();
+          else if (a === 'settings') openSettings();
+        }, 170);
+      }));
+      void S;
+    },
+  });
+}
+
+// ---------- Πλαϊνή στήλη ως συρτάρι (σελίδες, περιεχόμενα, σχόλια, φόρμα) ----------
+let unDrawer = null;
+function openDrawer(pane = 'pane-pages') {
+  const tab = document.querySelector(`.side-tab[data-pane="${pane}"]`);
+  tab?.click();
+  if (document.body.classList.contains('m-drawer')) return;
+  document.body.classList.add('m-drawer');
+  unDrawer = pushBack(() => closeDrawer(true));
+}
+function closeDrawer(fromBack) {
+  if (!document.body.classList.contains('m-drawer')) return;
+  document.body.classList.remove('m-drawer');
+  if (!fromBack) unDrawer?.();
+  unDrawer = null;
+}
+const wide = () => matchMedia('(min-width: 900px)').matches;
+
+// ---------- Ρυθμίσεις ----------
+function openSettings() {
+  const el = $('#m-settings');
+  const sw = on => `<input type="checkbox" ${on ? 'checked' : ''}><i></i>`;
+  const theme = pref.theme;
+  const themeCard = (k, label, prev) => `<button class="m-theme ${theme === k ? 'on' : ''}" data-th="${k}"><span class="m-theme-prev">${prev}</span>${label}</button>`;
+  el.innerHTML = `<header class="m-bar"><button class="m-ib" data-x aria-label="Πίσω">${sv('back', 24)}</button><h1>Ρυθμίσεις</h1></header>
+  <div class="m-scroll">
+    <h3 class="m-label">ΕΜΦΑΝΙΣΗ</h3>
+    <div class="m-card-box">
+      <b class="m-sub">Θέμα</b>
+      <div class="m-themes">
+        ${themeCard('system', 'Όπως το κινητό', '<i class="l"></i><i class="d"></i>')}
+        ${themeCard('light', 'Φωτεινό', '<i class="l"></i>')}
+        ${themeCard('dark', 'Σκοτεινό', '<i class="d"></i>')}
+      </div>
+      <label class="m-switch"><span>Απόλυτο μαύρο<small>Στο σκοτεινό: πιο βαθύ μαύρο, λιγότερη μπαταρία</small></span><input type="checkbox" id="s-black" ${pref.black ? 'checked' : ''}><i></i></label>
+      <b class="m-sub">Χρώμα εφαρμογής</b>
+      <div class="m-accents">${ACCENTS.map(([k, label, c]) => `<button class="m-accent ${pref.accent === k ? 'on' : ''}" data-accent="${k}" aria-label="${label}" style="background:${c}">${pref.accent === k ? sv('check', 18) : ''}</button>`).join('')}</div>
+    </div>
+    <h3 class="m-label">ΑΝΑΓΝΩΣΗ</h3>
+    <div class="m-card-box">
+      <b class="m-sub">Χρώμα σελίδας</b>
+      <div class="m-swatches">${[['', 'Λευκό'], ['sepia', 'Σέπια'], ['night', 'Νυχτερινό']].map(([k, l]) => `<button class="m-swatch m-sw-${k || 'white'} ${pref.page === k ? 'on' : ''}" data-page="${k}"><span>Αα</span>${l}</button>`).join('')}</div>
+      <b class="m-sub">Κύλιση</b>
+      <div class="m-seg"><button data-scroll="scroll" class="${pref.scroll === 'scroll' ? 'on' : ''}">Συνεχής</button><button data-scroll="page" class="${pref.scroll === 'page' ? 'on' : ''}">Σελίδα-σελίδα</button></div>
+      <label class="m-switch"><span>Η οθόνη μένει ανοιχτή όσο διαβάζω</span><input type="checkbox" id="s-awake" ${pref.awake ? 'checked' : ''}><i></i></label>
+      <label class="m-switch"><span>Συνέχεια από εκεί που σταμάτησα<small>Θυμάται τη σελίδα σε κάθε αρχείο</small></span><input type="checkbox" id="s-resume" ${pref.resume ? 'checked' : ''}><i></i></label>
+    </div>
+    <h3 class="m-label">ΓΕΝΙΚΑ</h3>
+    <div class="m-card-box m-alist">
+      <button class="m-arow" data-a="lang"><span>Γλώσσα</span><em>${(kv.get('lang') || 'el') === 'el' ? 'Ελληνικά' : 'English'}</em>${sv('chev', 18)}</button>
+      <button class="m-arow" data-a="welcome"><span>Οδηγός πρώτης χρήσης</span>${sv('chev', 18)}</button>
+      <button class="m-arow" data-a="license"><span>Άδεια χρήσης</span>${sv('chev', 18)}</button>
+      <button class="m-arow" data-a="about"><span>Σχετικά με το Papyros</span><em>${escapeXml(__APK_VERSION__)}</em>${sv('chev', 18)}</button>
+    </div>
+    <p class="m-note">Papyros για Android · δοκιμαστική έκδοση · δωρεάν</p>
+  </div>`;
+  void sw;
+  el.classList.remove('hidden');
+  const unback = pushBack(() => el.classList.add('hidden'));
+  el.querySelector('[data-x]').addEventListener('click', () => { unback(); el.classList.add('hidden'); });
+  const refresh = () => { unback(); openSettings(); };
+  el.querySelectorAll('[data-th]').forEach(b => b.addEventListener('click', () => { setTheme(b.dataset.th); refresh(); }));
+  el.querySelector('#s-black').addEventListener('change', e => { kv.set('mBlack', e.target.checked ? '1' : '0'); applyLookPrefs(); });
+  el.querySelectorAll('[data-accent]').forEach(b => b.addEventListener('click', () => { kv.set('mAccent', b.dataset.accent); applyLookPrefs(); refresh(); }));
+  el.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { A.setReading(b.dataset.page, kv); refresh(); }));
+  el.querySelectorAll('[data-scroll]').forEach(b => b.addEventListener('click', () => { kv.set('mScroll', b.dataset.scroll); if (A.S.pages.length) A.setViewMode(b.dataset.scroll === 'page' ? 'page' : 'scroll'); refresh(); }));
+  el.querySelector('#s-awake').addEventListener('change', e => { kv.set('mAwake', e.target.checked ? '1' : '0'); syncAwake(); });
+  el.querySelector('#s-resume').addEventListener('change', e => kv.set('mResume', e.target.checked ? '1' : '0'));
+  el.querySelectorAll('[data-a]').forEach(b => b.addEventListener('click', async () => {
+    const a = b.dataset.a;
+    if (a === 'lang') {
+      const pick = await actionSheet('Γλώσσα / Language', [{ label: 'Ελληνικά', v: 'el' }, { label: 'English', v: 'en' }]);
+      if (pick) { kv.set('lang', pick.v); A.emit('lang'); refresh(); }
+    } else if (a === 'welcome') { unback(); el.classList.add('hidden'); welcome(true); }
+    else if (a === 'about') aboutAndroid();
+    else A.cmd(a);
+  }));
+}
+
+function aboutAndroid() {
+  modal({
+    title: 'Σχετικά με το Papyros', width: 420,
+    body: `<div class="m-about"><img src="icon.svg" alt="" width="64" height="64"><b>Papyros για Android</b><span>Έκδοση ${escapeXml(__APK_VERSION__)}</span>
+      <p>Ανάγνωση και επεξεργασία PDF. Όλα γίνονται μέσα στο κινητό σου: τα αρχεία δεν ανεβαίνουν πουθενά.</p>
+      <p>© 2026 Babis-Marios Papadopoulos (bmousis)</p></div>`,
+    buttons: [{ label: 'Σελίδα στο GitHub', value: 'gh', left: true }, { label: 'Κλείσιμο', value: null, primary: true }],
+  }).then(r => { if (r === 'gh') Win.openUrl('https://github.com/bmpapad81/papyros/releases'); });
+}
+
+// ---------- Καλωσόρισμα ----------
+function welcome(force) {
+  if (!force && kv.get('mWelcome') === '1') return;
+  kv.set('mWelcome', '1');
+  const feats = [['folder', 'Άνοιξε κάθε PDF', 'Από το κινητό, το email ή το Drive.'], ['comment', 'Σχόλια και επισήμανση', 'Υπογράμμισε, γράψε σημειώσεις, ζωγράφισε.'],
+    ['sign', 'Υπέγραψε με το δάχτυλο', 'Μία φορά, και αποθηκεύεται για επόμενα έγγραφα.'], ['scan', 'Σάρωση με την κάμερα', 'Χαρτιά σε καθαρό PDF.']];
+  const el = h(`<section class="m-welcome" role="dialog" aria-label="Καλωσόρισμα">
+    <div class="m-w-top"><img src="icon.svg" alt="" width="72" height="72"><h1>Καλώς ήρθες στο Papyros</h1><p>Διάβασε, σχολίασε και υπέγραψε PDF, χωρίς λογαριασμό και χωρίς διαφημίσεις.</p></div>
+    <div class="m-w-feats">${feats.map(([i, t, d]) => `<div class="m-w-feat"><span>${sv(i)}</span><div><b>${t}</b><small>${d}</small></div></div>`).join('')}</div>
+    <div class="grow"></div>
+    <button class="m-btn primary" data-go>Ξεκίνα</button>
+    <div class="m-w-lang"><button data-l="el" class="${(kv.get('lang') || 'el') === 'el' ? 'on' : ''}">Ελληνικά</button><span>|</span><button data-l="en" class="${kv.get('lang') === 'en' ? 'on' : ''}">English</button></div>
+  </section>`);
+  document.body.appendChild(el);
+  const unback = pushBack(() => el.remove());
+  el.querySelector('[data-go]').addEventListener('click', () => { unback(); el.remove(); });
+  el.querySelectorAll('[data-l]').forEach(b => b.addEventListener('click', () => {
+    kv.set('lang', b.dataset.l); A.emit('lang');
+    el.querySelectorAll('[data-l]').forEach(x => x.classList.toggle('on', x === b));
+  }));
+}
+
+// ---------- Κράτημα οθόνης / συνέχεια ανάγνωσης ----------
+function syncAwake() { keepAwake(pref.awake && document.body.classList.contains('m-doc')); }
+let resumeKey = null;
+function onDocShown() {
+  const S = A.S;
+  const key = S.filePath || null;
+  if (key === resumeKey) return;
+  resumeKey = key;
+  A.setViewMode(pref.scroll === 'page' ? 'page' : 'scroll');
+  if (!key || !pref.resume) return;
+  const pos = kv.getJSON('mPos', {})[key];
+  if (pos > 0 && pos < S.pages.length) setTimeout(() => { A.scrollToPage(pos, false, true); toast(`Συνέχεια από τη σελίδα ${pos + 1}`); }, 350);
+}
+let posTimer = 0;
+function rememberPos() {
+  const S = A.S;
+  if (!S.filePath || !pref.resume) return;
+  clearTimeout(posTimer);
+  posTimer = setTimeout(() => {
+    const all = kv.getJSON('mPos', {});
+    all[S.filePath] = S.current;
+    const keys = Object.keys(all);
+    if (keys.length > 60) delete all[keys[0]];
+    kv.setJSON('mPos', all);
+  }, 600);
+}
+
+// ---------- Χειρονομίες: τσίμπημα για μεγέθυνση, διπλό πάτημα ----------
+function gestures() {
+  const v = $('#viewer');
+  let pinch = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  v.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      const r = v.getBoundingClientRect();
+      pinch = { d0: dist(e.touches), z0: A.S.zoom, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top, k: 1 };
+      v.querySelector('.pages')?.style.setProperty('transform-origin', `${pinch.cx + v.scrollLeft}px ${pinch.cy + v.scrollTop}px`);
+    }
+  }, { passive: true });
+  v.addEventListener('touchmove', e => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    pinch.k = Math.max(0.3, Math.min(5, dist(e.touches) / pinch.d0));
+    const pages = v.querySelector('.pages');
+    if (pages) pages.style.transform = `scale(${pinch.k})`;
+  }, { passive: false });
+  const end = () => {
+    if (!pinch) return;
+    const p = pinch; pinch = null;
+    const pages = v.querySelector('.pages');
+    if (pages) { pages.style.transform = ''; pages.style.transformOrigin = ''; }
+    if (Math.abs(p.k - 1) > 0.03) A.setZoom(p.z0 * p.k, null, { x: p.cx, y: p.cy });
+  };
+  v.addEventListener('touchend', e => { if (e.touches.length < 2) end(); }, { passive: true });
+  v.addEventListener('touchcancel', end, { passive: true });
+  // διπλό πάτημα: προσαρμογή στο πλάτος ↔ διπλάσια μεγέθυνση
+  let last = 0;
+  v.addEventListener('pointerup', e => {
+    if (e.pointerType !== 'touch' || A.S.tool !== 'select') return;
+    const now = Date.now();
+    if (now - last < 300) {
+      const r = v.getBoundingClientRect();
+      if (A.S.fit === 'width') A.setZoom(A.S.zoom * 2, null, { x: e.clientX - r.left, y: e.clientY - r.top });
+      else { A.S.fit = 'width'; A.applyFit(); }
+      last = 0;
+    } else last = now;
+  });
+  // όταν το κινητό «κλέβει» την κίνηση για κύλιση, η εφαρμογή παίρνει κανονικό τέλος κίνησης
+  window.addEventListener('pointercancel', e => {
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: e.pointerId, pointerType: e.pointerType, clientX: e.clientX, clientY: e.clientY, bubbles: true }));
+  });
+}
+
+// ---------- Κατασκευή ----------
+function build() {
+  const app = $('#app');
+  // Αρχική
+  app.appendChild(h(`<section id="m-home" class="m-home">
+    <header class="m-bar"><span class="m-logo">P</span><b class="m-brand">Papyros</b><span class="grow"></span>
+      <button class="m-ib" data-a="settings" aria-label="Ρυθμίσεις">${sv('settings')}</button></header>
+    <div class="m-scroll">
+      <div class="m-cards">
+        <button class="m-bigcard primary" data-a="open">${sv('folder', 28)}<b>Άνοιγμα PDF</b><small>Από το κινητό, Drive ή email</small></button>
+        <button class="m-bigcard" data-a="scan">${sv('scan', 28)}<b>Σάρωση</b><small>Φωτογραφίες σε PDF</small></button>
+      </div>
+      <div class="m-chips">
+        <button class="m-chip" data-a="images">${sv('image', 18)}Εικόνες σε PDF</button>
+        <button class="m-chip" data-a="combine">${sv('combine', 18)}Συνένωση</button>
+        <button class="m-chip" data-a="blank">${sv('plus', 18)}Νέο κενό</button>
+      </div>
+      <h3 class="m-label" id="m-recent-head">ΚΑΡΦΙΤΣΩΜΕΝΑ ΚΑΙ ΠΡΟΣΦΑΤΑ</h3>
+      <div class="m-list" id="m-recent"></div>
+      <div class="m-tip" id="m-tip">Συμβουλή: πάτα ένα PDF στο κινητό και διάλεξε «Άνοιγμα με → Papyros».</div>
+    </div>
+  </section>`));
+  // πάνω μπάρα εγγράφου
+  app.insertBefore(h(`<header id="m-top" class="m-bar m-top">
+    <button class="m-ib" data-a="back" aria-label="Πίσω">${sv('back', 24)}</button>
+    <div class="m-title"><b id="m-name"></b><small id="m-sub"></small></div>
+    <button class="m-ib" data-a="undo" aria-label="Αναίρεση">${sv('undo')}</button>
+    <button class="m-ib m-show-mode" data-a="redo" aria-label="Επανάληψη">${sv('redo')}</button>
+    <button class="m-ib m-hide-mode" data-a="search" aria-label="Αναζήτηση">${sv('search')}</button>
+    <button class="m-ib" data-a="save" aria-label="Αποθήκευση">${sv('save')}<i class="m-dot"></i></button>
+    <button class="m-ib m-hide-mode" data-a="share" aria-label="Κοινοποίηση">${sv('share')}</button>
+    <button class="m-ib m-hide-mode" data-a="view" aria-label="Περισσότερα">${sv('more')}</button>
+  </header>`), $('#workspace'));
+  // κάτω μπάρα
+  app.appendChild(h(`<nav id="m-nav" class="m-nav" aria-label="Εργαλεία">
+    <button data-a="pages">${sv('pages', 24)}<span>Σελίδες</span></button>
+    <button data-a="comment">${sv('comment', 24)}<span>Σχόλια</span></button>
+    <button data-a="sign">${sv('sign', 24)}<span>Υπογραφή</span></button>
+    <button data-a="edit">${sv('edit', 24)}<span>Επεξεργασία</span></button>
+    <button data-a="tools">${sv('grid', 24)}<span>Εργαλεία</span></button>
+  </nav>`));
+  $('.main').appendChild(h(`<span id="m-pill" class="m-pill"></span>`));
+  document.body.appendChild(h(`<div id="m-scrim" class="m-scrim"></div>`));
+  document.body.appendChild(h(`<section id="m-settings" class="m-settings hidden" aria-label="Ρυθμίσεις"></section>`));
+
+  const act = {
+    settings: openSettings, open: () => A.cmd('open'), scan: () => A.cmd('scan-photos'), images: () => A.cmd('images-to-pdf'),
+    combine: () => A.cmd('combine'), blank: () => A.cmd('new-blank'),
+    back: () => onBack(), undo: () => A.cmd('undo'), redo: () => A.cmd('redo'), search: () => A.cmd('find'), save: () => A.save(false),
+    share: () => shareSheet(), view: () => viewSheet(),
+    pages: () => (wide() ? toggleDock() : openDrawer('pane-pages')),
+    comment: () => A.setTool('highlight'), sign: () => A.setTool('sign'), edit: () => A.setTool('edittext'), tools: () => toolsSheet(),
+  };
+  document.addEventListener('click', e => {
+    const b = e.target.closest('#m-home [data-a], #m-top [data-a], #m-nav [data-a]');
+    if (b && act[b.dataset.a]) act[b.dataset.a]();
+  });
+  $('#m-scrim').addEventListener('click', () => closeDrawer());
+  // πάτημα σε σελίδα/στοιχείο του συρταριού → κλείσιμο (στο κινητό)
+  $('.sidebar').addEventListener('click', e => {
+    if (wide()) return;
+    if (e.target.closest('.thumb') && !e.target.closest('.thumb input') || e.target.closest('#outline a, #outline .ol-item, #outline button.ol, #comments .c-item')) setTimeout(() => closeDrawer(), 120);
+  });
+}
+// Η γραμμή «Σχόλια / Επεξεργασία»: τα εργαλεία σε μία σειρά που κυλά, οι ιδιότητες (χρώμα, πάχος) από κάτω
+function wrapModebar() {
+  const bar = $('#modebar');
+  const fix = () => {
+    const loose = [...bar.children].filter(c => c.matches('.tool, [data-act]'));
+    if (!loose.length) return;
+    let w = bar.querySelector(':scope > .m-mtools');
+    if (!w) { w = document.createElement('div'); w.className = 'm-mtools'; bar.prepend(w); }
+    for (const c of loose) w.appendChild(c);
+    const done = w.querySelector('[data-act=done]');
+    if (done) w.appendChild(done);
+  };
+  new MutationObserver(fix).observe(bar, { childList: true });
+  fix();
+}
+function toggleDock() { document.body.classList.toggle('m-dock-off'); kv.set('mDock', document.body.classList.contains('m-dock-off') ? '0' : '1'); }
+
+function update() {
+  const S = A.S;
+  const doc = !!S.pages.length && !$('#workspace').classList.contains('hidden');
+  document.body.classList.toggle('m-doc', doc);
+  $('#m-name').textContent = S.fileName || '';
+  $('#m-sub').textContent = S.pages.length ? `Σελίδα ${S.current + 1} από ${S.pages.length}` : '';
+  $('#m-pill').textContent = S.pages.length ? `${S.current + 1} / ${S.pages.length}` : '';
+  $('#m-top').classList.toggle('dirty', !!S.dirty);
+  const mode = A.modeOf(S.tool);
+  document.body.classList.toggle('m-mode', !!mode || S.tool === 'sign');
+  document.body.dataset.mtool = S.tool;
+  document.querySelectorAll('#m-nav [data-a]').forEach(b => b.classList.toggle('on',
+    (b.dataset.a === 'comment' && mode === 'comment') || (b.dataset.a === 'edit' && mode === 'edit') || (b.dataset.a === 'sign' && S.tool === 'sign')));
+  if (!doc) { closeDrawer(); renderHome(); }
+  syncAwake();
+}
+
+export function initMobile(api) {
+  A = api;
+  document.body.classList.add('m');
+  // στο κινητό: κλασική εμφάνιση, απλά εικονίδια (οι υπόλοιπες εμφανίσεις είναι για τα Windows)
+  kv.set('look', 'classic');
+  A.applyAppearance();
+  // πρώτη φορά: το θέμα ακολουθεί το κινητό
+  if (kv.get('mInit') !== '1') { kv.set('mInit', '1'); kv.set('theme', 'system'); A.applyTheme('system'); }
+  if (kv.get('mDock') === '0') document.body.classList.add('m-dock-off');
+  if (kv.get('showSidebar') === '0') kv.set('showSidebar', '1');
+  $('#app').classList.remove('no-sidebar');
+  applyLookPrefs();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTimeout(applyLookPrefs, 50));
+  build();
+  wrapModebar();
+  gestures();
+  onBackButton(() => onBack());
+  // παρακολούθηση οθόνης (αρχική ↔ έγγραφο)
+  new MutationObserver(() => { update(); if (document.body.classList.contains('m-doc')) onDocShown(); else resumeKey = null; })
+    .observe($('#workspace'), { attributes: true, attributeFilter: ['class'] });
+  A.on(w => {
+    if (w === 'pages' || w === 'doc' || w === 'dirty' || w === 'tool' || w === 'current') update();
+    if (w === 'current') rememberPos();
+    if (w === 'lang') { renderHome(); }
+  });
+  update();
+  if (document.body.classList.contains('m-doc')) onDocShown();
+  setTimeout(() => welcome(false), 400);
+  window.__mobile = { openSettings, shareSheet, viewSheet, toolsSheet, openDrawer, closeDrawer, welcome };
+  void Win; void fmtBytes;
+}

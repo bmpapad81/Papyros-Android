@@ -1,0 +1,124 @@
+# Φτιάχνει το Papyros για Android (APK) και το ανεβάζει στα Releases ως δοκιμαστική έκδοση.
+# Ξεκινά μόνο του με κάθε αλλαγή στο main, ή χειροκίνητα: Actions → Android → Run workflow.
+#
+# Η μηχανή του Papyros (επεξεργασία PDF) είναι κοινή με τα Windows και κατεβαίνει από το
+# bmpapad81/papyros (κλάδος main, ή όποιο tag/commit δοθεί στο «engine_ref»).
+# Αυτό το αποθετήριο έχει μόνο ό,τι αφορά το Android.
+#
+# Κλειδί υπογραφής (Settings → Secrets and variables → Actions → Secrets):
+#   ANDROID_KEYSTORE_BASE64    το αρχείο papyros-android.jks σε base64
+#   ANDROID_KEYSTORE_PASSWORD  ο κωδικός του
+# Χωρίς αυτά, το APK υπογράφεται με προσωρινό κλειδί δοκιμών (κάθε νέο APK θέλει απεγκατάσταση του παλιού).
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - 'SECURITY.md'
+      - 'THIRD_PARTY_NOTICES.md'
+  workflow_dispatch:
+    inputs:
+      engine_ref:
+        description: 'Έκδοση της μηχανής του Papyros (κλάδος, tag ή commit)'
+        required: false
+        default: main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+env:
+  ENGINE_REF: ${{ inputs.engine_ref || 'main' }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Κοινή μηχανή του Papyros
+        uses: actions/checkout@v4
+        with:
+          repository: bmpapad81/papyros
+          ref: ${{ env.ENGINE_REF }}
+          path: engine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: engine/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Εξαρτήσεις
+        working-directory: engine
+        run: npm ci
+
+      - name: Αρχεία Android πάνω στη μηχανή
+        run: node scripts/assemble.mjs engine
+
+      - name: Σελίδα για Android
+        working-directory: engine
+        run: |
+          node build.mjs
+          node scripts/android-web.mjs
+          npx cap sync android
+
+      - name: Κλειδί υπογραφής
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/papyros.jks"
+            echo "PAPYROS_KEYSTORE=$RUNNER_TEMP/papyros.jks" >> "$GITHUB_ENV"
+            echo "Υπογραφή με το κλειδί του Papyros."
+          else
+            echo "::warning::Δεν υπάρχει κλειδί υπογραφής στα Secrets: το APK υπογράφεται με προσωρινό κλειδί δοκιμών."
+          fi
+
+      - name: Χτίσιμο APK
+        working-directory: engine/android
+        env:
+          PAPYROS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          # +10: συνέχεια από τα χτισίματα στο αποθετήριο papyros, ώστε το νέο APK να εγκαθίσταται πάνω στο παλιό
+          export PAPYROS_VERSION_CODE=$(( ${{ github.run_number }} + 10 ))
+          echo "versionCode $PAPYROS_VERSION_CODE"
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleRelease
+
+      - name: Όνομα αρχείου
+        run: |
+          VERSION=$(grep -oP 'versionName "\K[^"]+' android/app/build.gradle)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cp engine/android/app/build/outputs/apk/release/app-release.apk "Papyros-Android-$VERSION.apk"
+          sha256sum "Papyros-Android-$VERSION.apk" > "Papyros-Android-$VERSION.apk.sha256"
+          echo "Μηχανή: bmpapad81/papyros @ $(git -C engine rev-parse --short HEAD)"
+          ls -la Papyros-Android-*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Papyros-Android
+          path: Papyros-Android-*
+
+      - name: Ανάρτηση στα Releases (δοκιμαστική)
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION }}
+          target_commitish: ${{ github.sha }}
+          name: Papyros για Android ${{ env.VERSION }} (δοκιμαστική)
+          prerelease: true
+          body_path: android/RELEASE_NOTES.md
+          files: |
+            Papyros-Android-*.apk
+            Papyros-Android-*.apk.sha256
