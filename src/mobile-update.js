@@ -1,9 +1,11 @@
 // Papyros για Android: αυτόματες ενημερώσεις από τα Releases του αποθετηρίου papyros-android.
 // Κάθε έκδοση έχει ένα update.json (έκδοση, αριθμός, μέγεθος, SHA-256, τι νέο υπάρχει).
-// Το APK κατεβαίνει, ελέγχεται (SHA-256) και ανοίγει η εγκατάσταση του Android, που δέχεται μόνο
-// APK υπογεγραμμένο με το ίδιο κλειδί. Το Android ζητάει πάντα ένα πάτημα για την εγκατάσταση.
+// Το APK κατεβαίνει, ελέγχεται (SHA-256) και εγκαθίσταται μέσω του Android, που δέχεται μόνο
+// APK υπογεγραμμένο με το ίδιο κλειδί.
+// «Αυτόματα»: κατεβαίνει στο παρασκήνιο και εγκαθίσταται χωρίς ερώτηση όταν ο χρήστης φύγει από
+// την εφαρμογή (Android 12+, αφού επιτραπεί μία φορά η «εγκατάσταση εφαρμογών» στο Papyros).
 import { App } from '@capacitor/app';
-import { P, native } from './platform.js';
+import { P, native, inOtherScreen } from './platform.js';
 import { escapeXml } from './core.js';
 
 const REPO = 'bmpapad81/papyros-android';
@@ -13,10 +15,19 @@ let info = { version: __APK_VERSION__, build: 0 };
 let available = null;     // { versionName, versionCode, size, sha256, notes, apkUrl }
 let downloaded = null;    // διαδρομή του APK που κατέβηκε
 let busyDl = false;
+let installing = false;
 
-const mode = () => U.kv.get('mUpdMode') || 'ask';          // ask | auto | manual
+const mode = () => U.kv.get('mUpdMode') || 'auto';          // ask | auto | manual
 const wifiOnly = () => U.kv.get('mUpdWifi') !== '0';
-export const currentVersion = () => info.version || __APK_VERSION__;
+// η έκδοση είναι γραμμένη μέσα στην εφαρμογή όταν χτίζεται: δεν εξαρτάται από καμία ερώτηση στο Android
+export const currentVersion = () => __APK_VERSION__;
+const cmpVer = (a, b) => {
+  const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length, 3); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return Math.sign(d); }
+  return 0;
+};
+// νεότερη μόνο αν είναι μεγαλύτερη και η έκδοση και ο αριθμός (όπου τον ξέρουμε): ποτέ η ίδια ή παλιότερη
+const isNewer = u => !!u && cmpVer(u.versionName, currentVersion()) > 0 && (!info.build || +u.versionCode > info.build);
 const fmtMB = b => (b / 1048576).toFixed(b > 10485760 ? 0 : 1).replace('.', ',') + ' MB';
 const hm = t => new Date(t).toLocaleString('el-GR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -25,11 +36,17 @@ export async function initUpdates(api) {
   if (!native) return;
   try { const i = await App.getInfo(); info = { version: i.version, build: +i.build || 0 }; } catch { }
   // μόλις ενημερώθηκε;
-  const last = +(U.kv.get('mLastBuild') || 0);
-  if (last && info.build > last) setTimeout(() => U.toast(`Το Papyros ενημερώθηκε σε ${info.version}`, 'info', 5000), 1500);
-  U.kv.set('mLastBuild', String(info.build));
+  const lastVer = U.kv.get('mLastVer');
+  if (lastVer && cmpVer(currentVersion(), lastVer) > 0) setTimeout(() => U.toast(`Το Papyros ενημερώθηκε σε ${currentVersion()}`, 'info', 5000), 1500);
+  U.kv.set('mLastVer', currentVersion());
+  // το αρχείο που κατέβηκε: κρατιέται μόνο αν είναι για νεότερη έκδοση
+  const ready = U.kv.getJSON('mUpdReady', null);
+  if (ready && isNewer(ready)) { available = ready; downloaded = ready.path; }
+  else { U.kv.set('mUpdReady', ''); P.clearUpdate().catch(() => { }); }
   P.addListener('updateProgress', p => onProgress?.(p));
-  App.addListener('resume', () => maybeCheck());
+  App.addListener('resume', () => { installing = false; afterInstallAttempt(); maybeCheck(); });
+  App.addListener('pause', () => installInBackground());
+  afterInstallAttempt();
   setTimeout(() => maybeCheck(), 5000);
 }
 
@@ -57,19 +74,44 @@ export async function check(manual) {
     const u = await getJSON(meta.browser_download_url);
     const apk = r.assets.find(a => a.name === u.apk);
     if (!apk) continue;
-    if (u.versionCode > info.build) {
+    if (isNewer(u)) {
+      if (!(available && available.versionCode === u.versionCode)) { downloaded = null; U.kv.set('mUpdReady', ''); }
       available = { ...u, apkUrl: apk.browser_download_url };
       if (!manual && String(u.versionCode) === U.kv.get('mUpdSkip')) return false;
       showBanner();
-      if (manual || mode() === 'ask') askDialog();
+      if (manual || mode() === 'ask') (downloaded ? installDialog() : askDialog());
       else if (mode() === 'auto') autoDownload();
       return true;
     }
     break;   // η πιο πρόσφατη έκδοση δεν είναι νεότερη
   }
-  available = null;
+  available = null; downloaded = null; U.kv.set('mUpdReady', '');
   showBanner();
   return false;
+}
+
+// ---------- Εγκατάσταση ----------
+// «Αυτόματα»: όταν ο χρήστης φύγει από την εφαρμογή, εγκατάσταση χωρίς ερώτηση
+async function installInBackground() {
+  if (mode() !== 'auto' || !downloaded || !isNewer(available) || installing) return;
+  if (inOtherScreen()) return;   // π.χ. είναι στον σαρωτή ή στην επιλογή αρχείου: δεν έφυγε από την εφαρμογή
+  if (U.kv.get('mUpdNeedsTap') === String(available.versionCode)) return;   // θέλει ένα πάτημα: θα το ζητήσει μέσα στην εφαρμογή
+  installing = true;
+  try {
+    const r = await P.installUpdate({ path: downloaded, silent: true });
+    if (r.needsPermission) { U.kv.set('mUpdNeedsTap', String(available.versionCode)); installing = false; }
+  } catch { installing = false; }
+}
+// τι έγινε με την τελευταία προσπάθεια (το Android μπορεί να ζήτησε επιβεβαίωση ενώ ο χρήστης έλειπε)
+async function afterInstallAttempt() {
+  let st;
+  try { st = await P.updateStatus(); } catch { return; }
+  if (!available) return;
+  if (st.status === 'needsTap') U.kv.set('mUpdNeedsTap', String(available.versionCode));
+  if (st.status === 'failed') U.toast('Η ενημέρωση δεν εγκαταστάθηκε' + (st.message ? ': ' + st.message : ''), 'error', 6000);
+  showBanner();
+  if (downloaded && isNewer(available) && (st.status === 'needsTap' || U.kv.get('mUpdNeedsTap') === String(available.versionCode)) && mode() !== 'manual')
+    setTimeout(() => installDialog(), 800);
 }
 
 function showBanner() {
@@ -114,6 +156,7 @@ async function download(progress) {
   try {
     const { path } = await P.downloadUpdate({ url: available.apkUrl, sha256: available.sha256 || '' });
     downloaded = path;
+    U.kv.setJSON('mUpdReady', { versionName: available.versionName, versionCode: available.versionCode, size: available.size, notes: available.notes, sha256: available.sha256, apkUrl: available.apkUrl, path });
     return path;
   } finally { busyDl = false; onProgress = null; }
 }
@@ -148,22 +191,28 @@ function downloadDialog() {
 }
 
 async function install(path, d) {
-  const r = await P.installApk({ path });
+  if (!isNewer(available)) { d?.close(); U.toast(`Έχεις ήδη την έκδοση ${currentVersion()}`); return; }
+  installing = true;   // όσο φαίνεται η επιβεβαίωση του Android, να μην ξεκινήσει και η σιωπηλή
+  const r = await P.installUpdate({ path, silent: false });
   if (r.needsPermission) {
     // ο χρήστης δίνει την άδεια στις ρυθμίσεις του Android και γυρίζει
     const once = await App.addListener('resume', async () => {
       once.remove();
       const ok = await P.canInstall();
-      if (ok.allowed) { await P.installApk({ path }); d?.close(); }
+      if (ok.allowed) { U.kv.set('mUpdNeedsTap', ''); await P.installUpdate({ path, silent: false }); d?.close(); }
     });
     return;
   }
+  U.kv.set('mUpdNeedsTap', '');
   d?.close();
   showBanner();
 }
 
 function installDialog() {
+  if (!available || !downloaded || !isNewer(available) || document.querySelector('.m-dlg')) return;
+  const first = U.kv.get('mUpdNeedsTap') === String(available.versionCode);
   const d = dialog(`${head('Η νέα έκδοση είναι έτοιμη')}
+    ${first ? `<span class="m-dlg-info">Μία φορά μόνο: το Android θα ζητήσει να επιτρέψεις στο Papyros να εγκαθιστά εφαρμογές. Από εκεί και πέρα οι ενημερώσεις γίνονται μόνες τους.</span>` : ''}
     <button class="m-btn primary" data-go>Εγκατάσταση</button><button class="m-textbtn" data-later>Αργότερα</button>`);
   d.el.querySelector('[data-go]').addEventListener('click', () => install(downloaded, d).catch(e => U.toast(String(e?.message || e), 'error')));
   d.el.querySelector('[data-later]').addEventListener('click', () => d.close());
@@ -172,7 +221,7 @@ function installDialog() {
 async function autoDownload() {
   if (busyDl || downloaded) { if (downloaded) installDialog(); return; }
   if (wifiOnly()) { const { wifi } = await P.isWifi(); if (!wifi) return; }
-  try { await download(null); showBanner(); installDialog(); } catch { }
+  try { await download(null); showBanner(); } catch { }   // η εγκατάσταση γίνεται όταν ο χρήστης φύγει από την εφαρμογή
 }
 
 // ---------- Ρυθμίσεις → Ενημερώσεις ----------
@@ -188,12 +237,12 @@ export function updatesScreen() {
       <button class="m-btn" data-check>${sv('refresh', 20)}Έλεγχος για νέα έκδοση τώρα</button>
       <h3 class="m-label">ΠΩΣ ΝΑ ΓΙΝΟΝΤΑΙ ΟΙ ΕΝΗΜΕΡΩΣΕΙΣ</h3>
       <div class="m-opts">
+        ${radio('auto', 'Αυτόματα, χωρίς ερώτηση', 'Κατεβαίνει και εγκαθίσταται μόνη της όταν δεν χρησιμοποιείς την εφαρμογή')}
         ${radio('ask', 'Να με ρωτάει', 'Μία φορά την ημέρα ελέγχει και σε ρωτάει αν υπάρχει νέα έκδοση')}
-        ${radio('auto', 'Να κατεβαίνει μόνη της', 'Κατεβαίνει στο παρασκήνιο· ζητάει μόνο το πάτημα για την εγκατάσταση')}
         ${radio('manual', 'Μόνο όταν το ζητήσω', 'Κανένας αυτόματος έλεγχος')}
       </div>
       <div class="m-card-box"><label class="m-switch"><span>Λήψη μόνο με Wi-Fi<small>Για να μη χαλάει τα δεδομένα του κινητού</small></span><input type="checkbox" id="u-wifi" ${wifiOnly() ? 'checked' : ''}><i></i></label></div>
-      <p class="m-note" style="text-align:left">Όταν το Papyros μπει στο Google Play, τις ενημερώσεις θα τις κάνει το Play και αυτή η σελίδα θα κρυφτεί.</p>
+      <p class="m-note" style="text-align:left">Η εγκατάσταση γίνεται όταν φύγεις από την εφαρμογή, ώστε να μη σου κλείσει ενώ διαβάζεις. Όταν το Papyros μπει στο Google Play, τις ενημερώσεις θα τις κάνει το Play και αυτή η σελίδα θα κρυφτεί.</p>
     </div></section>`);
   document.body.appendChild(el);
   const unback = pushBack(() => el.remove());

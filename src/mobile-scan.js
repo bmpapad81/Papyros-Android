@@ -28,10 +28,20 @@ async function capture() {
   try {
     res = await P.scanDocument({ pageLimit: 40 });
   } catch (e) {
-    if (!String(e?.code || e?.message || '').toUpperCase().includes('UNAVAILABLE')) throw e;
-    // χωρίς Google Play Services
-    if (!U.kv.get('mScanFallbackNote')) { U.kv.set('mScanFallbackNote', '1'); U.toast('Ο σαρωτής της Google δεν υπάρχει σε αυτό το κινητό: ανοίγει η απλή κάμερα.', 'info', 6000); }
-    res = await P.takePhoto();
+    const code = String(e?.code || '');
+    if (code === 'NOT_READY') {
+      // υπάρχουν υπηρεσίες Google Play, αλλά ο σαρωτής κατεβαίνει ακόμα (γίνεται μόνο την πρώτη φορά)
+      const pick = await U.actionSheet('Ο σαρωτής ετοιμάζεται', [
+        { icon: 'refresh', label: 'Δοκίμασε ξανά σε λίγο', v: 'later' },
+        { icon: 'camera', label: 'Απλή φωτογραφία με την κάμερα', v: 'photo' },
+      ]);
+      if (pick?.v !== 'photo') { if (pick) U.toast('Ο σαρωτής κατεβαίνει μόνος του, σε λίγο θα είναι έτοιμος.', 'info', 5000); return 0; }
+      res = await P.takePhoto();
+    } else if (code === 'UNAVAILABLE') {
+      // χωρίς υπηρεσίες Google Play: απλή κάμερα
+      if (!U.kv.get('mScanFallbackNote')) { U.kv.set('mScanFallbackNote', '1'); U.toast('Ο σαρωτής της Google δεν υπάρχει σε αυτό το κινητό: ανοίγει η απλή κάμερα.', 'info', 6000); }
+      res = await P.takePhoto();
+    } else throw e;
   }
   for (const path of res.pages || []) pages.push({ src: Capacitor.convertFileSrc(path), rot: 0, path });
   return (res.pages || []).length;
