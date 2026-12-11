@@ -102,13 +102,26 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           cp engine/android/app/build/outputs/apk/release/app-release.apk "Papyros-Android-$VERSION.apk"
           sha256sum "Papyros-Android-$VERSION.apk" > "Papyros-Android-$VERSION.apk.sha256"
+          # update.json: το διαβάζει η εφαρμογή για τις αυτόματες ενημερώσεις
+          VERSION="$VERSION" CODE=$(( ${{ github.run_number }} + 10 )) node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const apk = `Papyros-Android-${process.env.VERSION}.apk`;
+            const bytes = fs.readFileSync(apk);
+            const notes = fs.readFileSync("android/RELEASE_NOTES.md", "utf8").split("\n")
+              .filter(l => l.startsWith("•")).map(l => l.slice(1).trim());
+            const u = { versionName: process.env.VERSION, versionCode: +process.env.CODE, apk, size: bytes.length,
+              sha256: crypto.createHash("sha256").update(bytes).digest("hex"), notes };
+            fs.writeFileSync("update.json", JSON.stringify(u, null, 2));
+            console.log(u);'
           echo "Μηχανή: bmpapad81/papyros @ $(git -C engine rev-parse --short HEAD)"
           ls -la Papyros-Android-*
 
       - uses: actions/upload-artifact@v4
         with:
           name: Papyros-Android
-          path: Papyros-Android-*
+          path: |
+            Papyros-Android-*
+            update.json
 
       - name: Ανάρτηση στα Releases (δοκιμαστική)
         if: github.ref == 'refs/heads/main'
@@ -122,3 +135,4 @@ jobs:
           files: |
             Papyros-Android-*.apk
             Papyros-Android-*.apk.sha256
+            update.json

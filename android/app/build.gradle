@@ -15,7 +15,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         // ο αριθμός έκδοσης για το Android ανεβαίνει σε κάθε χτίσιμο στο GitHub, ώστε κάθε νέο APK να εγκαθίσταται πάνω στο προηγούμενο
         versionCode((System.getenv("PAPYROS_VERSION_CODE") ?: "1") as Integer)
-        versionName "0.1.0"
+        versionName "0.2.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -47,6 +47,8 @@ android {
 
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
+    // σαρωτής εγγράφων της Google (κάμερα, αυτόματο κόψιμο): έρχεται από τις Google Play Services
+    implementation "com.google.android.gms:play-services-mlkit-document-scanner:16.0.0"
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
