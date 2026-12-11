@@ -247,7 +247,7 @@ body.m .modal-body .input, body.m .modal-body select { min-height: 44px; }
 body.m .form-grid { grid-template-columns: 1fr !important; }
 body.m .at-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 body.m .busy { z-index: 300; }
-body.m .toasts { top: 74px; bottom: auto; width: calc(100% - 24px); align-items: center; }
+body.m .toasts { top: auto; bottom: calc(92px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 24px); align-items: center; }   /* κάτω, πάνω από τα κουμπιά: να μην κρύβει τίτλους */
 body.m .toast { max-width: 100%; font-size: 14px; }
 body.m .dd-menu { max-height: 60vh; overflow: auto; max-width: calc(100vw - 16px); }
 body.m .dd-menu button { min-height: 44px; }

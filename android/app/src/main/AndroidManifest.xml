@@ -47,6 +47,11 @@
 
         </activity>
 
+        <!-- αποτέλεσμα της εγκατάστασης μιας νέας έκδοσης -->
+        <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -61,9 +66,11 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- αυτόματες ενημερώσεις: έλεγχος Wi-Fi και εγκατάσταση της νέας έκδοσης (μετά από επιβεβαίωση του χρήστη) -->
+    <!-- αυτόματες ενημερώσεις: έλεγχος Wi-Fi και εγκατάσταση της νέας έκδοσης του ίδιου του Papyros
+         (σε Android 12 και νεότερα χωρίς ερώτηση, αφού ο χρήστης επιτρέψει μία φορά την εγκατάσταση εφαρμογών) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- για την ανάγνωση φωναχτά (μηχανή ομιλίας του κινητού) -->
     <queries>
@@ -73,5 +80,7 @@
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
+        <!-- για να ξέρει αν υπάρχουν οι υπηρεσίες Google Play (σαρωτής εγγράφων) -->
+        <package android:name="com.google.android.gms" />
     </queries>
 </manifest>

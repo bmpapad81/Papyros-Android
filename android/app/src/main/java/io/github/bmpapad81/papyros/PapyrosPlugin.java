@@ -6,6 +6,10 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentSender;
+import android.app.PendingIntent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -75,6 +79,15 @@ public class PapyrosPlugin extends Plugin {
     private ActivityResultLauncher<IntentSenderRequest> scanLauncher;
     private PluginCall scanCall;
 
+    // αν ο χρήστης είναι μέσα στην εφαρμογή (για την επιβεβαίωση της εγκατάστασης ενημέρωσης)
+    static volatile boolean inForeground = true;
+
+    @Override
+    protected void handleOnResume() { super.handleOnResume(); inForeground = true; }
+
+    @Override
+    protected void handleOnPause() { super.handleOnPause(); inForeground = false; }
+
     @Override
     public void load() {
         Activity a = getActivity();
@@ -115,10 +128,19 @@ public class PapyrosPlugin extends Plugin {
                     scanCall = call;
                     scanLauncher.launch(new IntentSenderRequest.Builder(sender).build());
                 })
-                .addOnFailureListener(e -> call.reject("unavailable: " + e.getMessage(), "UNAVAILABLE"));
+                .addOnFailureListener(e -> rejectScan(call, e));
         } catch (Exception e) {
-            call.reject("unavailable: " + e.getMessage(), "UNAVAILABLE");
+            rejectScan(call, e);
         }
+    }
+
+    // Με υπηρεσίες Google Play: ο σαρωτής απλώς δεν έχει κατέβει ακόμα (την πρώτη φορά κατεβαίνει μόνος του).
+    // Χωρίς υπηρεσίες Google Play: ο σαρωτής δεν υπάρχει σε αυτό το κινητό.
+    private void rejectScan(PluginCall call, Exception e) {
+        boolean gms;
+        try { getContext().getPackageManager().getPackageInfo("com.google.android.gms", 0); gms = true; }
+        catch (Exception ex) { gms = false; }
+        call.reject(String.valueOf(e.getMessage()), gms ? "NOT_READY" : "UNAVAILABLE");
     }
 
     // χωρίς Google Play Services: απλή φωτογραφία με την κάμερα του κινητού
@@ -201,6 +223,12 @@ public class PapyrosPlugin extends Plugin {
                 File dir = new File(getContext().getCacheDir(), "update");
                 dir.mkdirs();
                 File out = new File(dir, "papyros-update.apk");
+                if (!sha.isEmpty() && out.exists() && sha.equals(sha256Of(out))) {   // έχει ήδη κατέβει
+                    JSObject r = new JSObject();
+                    r.put("path", out.getAbsolutePath());
+                    call.resolve(r);
+                    return;
+                }
                 HttpURLConnection c = null;
                 String u = url;
                 for (int hop = 0; hop < 6; hop++) {   // οι λήψεις του GitHub περνούν από ανακατεύθυνση σε άλλο διακομιστή
@@ -263,30 +291,88 @@ public class PapyrosPlugin extends Plugin {
         call.resolve(r);
     }
 
+    private static String sha256Of(File f) throws Exception {
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+        }
+        StringBuilder hex = new StringBuilder();
+        for (byte b : md.digest()) hex.append(String.format("%02x", b));
+        return hex.toString();
+    }
+
+    /**
+     * Εγκατάσταση της νέας έκδοσης μέσω του PackageInstaller.
+     * silent: χωρίς ερώτηση (Android 12+, όταν το Papyros ενημερώνει τον εαυτό του).
+     * Αν το Android ζητήσει επιβεβαίωση, την παίρνει το UpdateReceiver.
+     */
     @PluginMethod
-    public void installApk(PluginCall call) {
+    public void installUpdate(PluginCall call) {
         String path = call.getString("path");
+        boolean silent = Boolean.TRUE.equals(call.getBoolean("silent", false));
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {
-                Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
-                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                getActivity().startActivity(s);
+            Context ctx = getContext();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                if (!silent) {
+                    Intent s = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.getPackageName()));
+                    s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getActivity().startActivity(s);
+                }
                 JSObject r = new JSObject();
                 r.put("needsPermission", true);
                 call.resolve(r);
                 return;
             }
-            Uri u = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", new File(path));
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(u, "application/vnd.android.package-archive");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getActivity().startActivity(i);
+            File apk = new File(path);
+            ctx.getSharedPreferences(UpdateReceiver.PREFS, Context.MODE_PRIVATE).edit().putString("status", "installing").remove("message").apply();
+            PackageInstaller installer = ctx.getPackageManager().getPackageInstaller();
+            PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            params.setAppPackageName(ctx.getPackageName());
+            params.setSize(apk.length());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                params.setRequireUserAction(silent
+                    ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                    : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+            }
+            int id = installer.createSession(params);
+            try (PackageInstaller.Session session = installer.openSession(id)) {
+                try (InputStream in = new FileInputStream(apk); OutputStream os = session.openWrite("papyros.apk", 0, apk.length())) {
+                    copy(in, os);
+                    session.fsync(os);
+                }
+                Intent done = new Intent(ctx, UpdateReceiver.class).setAction(UpdateReceiver.ACTION);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+                PendingIntent pi = PendingIntent.getBroadcast(ctx, id, done, flags);
+                session.commit(pi.getIntentSender());
+            }
             JSObject r = new JSObject();
             r.put("started", true);
             call.resolve(r);
         } catch (Exception e) {
             call.reject("Δεν ξεκίνησε η εγκατάσταση: " + e.getMessage());
         }
+    }
+
+    // τι έγινε με την τελευταία εγκατάσταση ενημέρωσης (και το σβήνει, για να φανεί μία φορά)
+    @PluginMethod
+    public void updateStatus(PluginCall call) {
+        SharedPreferences p = getContext().getSharedPreferences(UpdateReceiver.PREFS, Context.MODE_PRIVATE);
+        JSObject r = new JSObject();
+        r.put("status", p.getString("status", ""));
+        r.put("message", p.getString("message", ""));
+        if (!"installing".equals(p.getString("status", ""))) p.edit().remove("status").remove("message").apply();
+        call.resolve(r);
+    }
+
+    // σβήνει το αρχείο εγκατάστασης που κατέβηκε (π.χ. μετά την ενημέρωση)
+    @PluginMethod
+    public void clearUpdate(PluginCall call) {
+        File dir = new File(getContext().getCacheDir(), "update");
+        File[] files = dir.listFiles();
+        if (files != null) for (File f : files) f.delete();
+        call.resolve();
     }
 
     @Override

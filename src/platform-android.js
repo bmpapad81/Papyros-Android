@@ -7,7 +7,22 @@ import { App } from '@capacitor/app';
 export const isDesktop = false;
 export const isAndroid = true;
 export const native = Capacitor.isNativePlatform();
-export const P = registerPlugin('Papyros');
+const plugin = registerPlugin('Papyros');
+// Όσο ο χρήστης είναι σε άλλη οθόνη που άνοιξε το Papyros (επιλογή αρχείου, σαρωτής, κοινοποίηση,
+// εκτύπωση), η εφαρμογή δεν θεωρείται «κλειστή»: η αυτόματη ενημέρωση δεν εγκαθίσταται τότε.
+let outside = 0, graceUntil = 0;
+const WAITS = new Set(['openDocument', 'createDocument', 'pickFolder', 'scanDocument', 'takePhoto']);
+const QUICK = new Set(['share', 'print', 'openUrl']);
+export const P = new Proxy(plugin, {
+  get(t, k) {
+    const v = t[k];
+    if (typeof k !== 'string' || typeof v !== 'function') return v;
+    if (WAITS.has(k)) return (...a) => { outside++; return Promise.resolve(v.apply(t, a)).finally(() => { outside = Math.max(0, outside - 1); graceUntil = Date.now() + 5000; }); };
+    if (QUICK.has(k)) return (...a) => { graceUntil = Date.now() + 10 * 60 * 1000; return v.apply(t, a); };
+    return v.bind(t);
+  },
+});
+export const inOtherScreen = () => outside > 0 || Date.now() < graceUntil;
 
 // ---------- Ρυθμίσεις (localStorage του WebView: μένει ανάμεσα στις εκκινήσεις) ----------
 const PREFIX = 'papyros.';
