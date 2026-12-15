@@ -7,7 +7,7 @@
 ---
 
 ## Λειτουργίες
-- **Άνοιγμα:** PDF από το κινητό, το Drive ή το email, και «Άνοιγμα με → Papyros» από άλλες εφαρμογές
+- **Άνοιγμα:** PDF και έγγραφα Word (.docx) από το κινητό, το Drive ή το email, και «Άνοιγμα με → Papyros» από άλλες εφαρμογές
 - **Αρχική:** πρόσφατα αρχεία και καρφίτσωμα
 - **Σχόλια:** επισήμανση, σχέδιο με το δάχτυλο, υπογραφή
 - **Εργαλεία:** οργάνωση σελίδων, συνένωση, μετατροπές, συμπίεση, κωδικός
@@ -40,19 +40,19 @@ bmpapad81@gmail.com. Για θέματα ασφαλείας δες το [SECURIT
 
 <details><summary>Για προγραμματιστές</summary>
 
-Η μηχανή επεξεργασίας PDF είναι κοινή με τα Windows και βρίσκεται στο [bmpapad81/papyros](https://github.com/bmpapad81/papyros). Εδώ υπάρχει μόνο ό,τι αφορά το Android:
+Η μηχανή επεξεργασίας PDF του Android βρίσκεται στον φάκελο `engine/` και είναι ξεχωριστή από των Windows ([bmpapad81/papyros](https://github.com/bmpapad81/papyros)): αλλαγές εδώ δεν αγγίζουν τα Windows.
 
+- `engine/`: η μηχανή του Android (επεξεργασία PDF, άνοιγμα Word)
 - `android/`: η εφαρμογή Android (Capacitor) και το πρόσθετο `PapyrosPlugin` (άνοιγμα και αποθήκευση μέσω του συστήματος, «Άνοιγμα με», κοινοποίηση, εκτύπωση, ανάγνωση φωναχτά)
 - `src/mobile.js`, `src/mobile.css`: το κέλυφος για κινητό και tablet
 - `src/platform-android.js`: το επίπεδο πλατφόρμας για Android
 - `scripts/assemble.mjs`: βάζει τα παραπάνω πάνω στη μηχανή
 - `scripts/android-web.mjs`: χτίζει τη σελίδα που μπαίνει στο APK
 
-Τα APK χτίζονται από το GitHub Actions (`.github/workflows/android.yml`) με κάθε αλλαγή στο `main`. Για χτίσιμο πάνω σε συγκεκριμένη έκδοση της μηχανής: Actions → Android → Run workflow → `engine_ref`.
+Τα APK χτίζονται από το GitHub Actions (`.github/workflows/android.yml`) με κάθε αλλαγή στο `main`, ή χειροκίνητα: Actions → Android → Run workflow.
 
 Τοπικά (Node 24, Java 21, Android SDK):
 ```
-git clone https://github.com/bmpapad81/papyros engine
 cd engine && npm ci && cd ..
 node scripts/assemble.mjs engine
 cd engine && node build.mjs && node scripts/android-web.mjs && npx cap sync android

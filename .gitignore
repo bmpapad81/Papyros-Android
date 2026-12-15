@@ -1,6 +1,23 @@
-# Η κοινή μηχανή του Papyros κατεβαίνει εδώ μόνο κατά το χτίσιμο
-engine/
+# Η μηχανή του Android είναι στον φάκελο engine/ (δική της, ξεχωριστή από τα Windows).
+# Τα παρακάτω παράγονται κατά το χτίσιμο ή τα αντιγράφει εκεί το scripts/assemble.mjs.
 node_modules/
+engine/node_modules/
+engine/www-android/
+engine/android/
+engine/capacitor.config.json
+engine/scripts/
+engine/src/mobile.js
+engine/src/mobile-scan.js
+engine/src/mobile-update.js
+engine/src/mobile.css
+engine/src/platform-android.js
+engine/renderer/app.js
+engine/renderer/pdf.worker.min.mjs
+engine/renderer/cmaps/
+engine/renderer/standard_fonts/
+engine/renderer/ocr/
+engine/renderer/pdfium/
+engine/renderer/hb/
 www-android/
 *.apk
 *.apk.sha256

@@ -660,7 +660,7 @@ function build() {
     <div class="m-scroll">
       <div id="m-upd-banner" class="m-upd hidden"></div>
       <div class="m-cards">
-        <button class="m-bigcard primary" data-a="open">${sv('folder', 28)}<b>Άνοιγμα PDF</b><small>Από το κινητό, Drive ή email</small></button>
+        <button class="m-bigcard primary" data-a="open">${sv('folder', 28)}<b>Άνοιγμα</b><small>PDF ή Word, από το κινητό, Drive ή email</small></button>
         <button class="m-bigcard" data-a="scan">${sv('camera', 28)}<b>Σάρωση</b><small>Ανοίγει την κάμερα</small></button>
       </div>
       <div class="m-chips">

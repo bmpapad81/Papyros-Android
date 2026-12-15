@@ -441,7 +441,8 @@ public class PapyrosPlugin extends Plugin {
             i.setType("application/pdf");
         } else {
             i.setType("*/*");
-            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "image/*" });
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "image/*",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword" });
         }
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.getBoolean("multiple", false));
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);

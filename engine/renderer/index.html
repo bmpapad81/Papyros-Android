@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* https://api.github.com data: blob:">
+<title>Papyros</title>
+<link rel="stylesheet" href="styles.css">
+<script src="/__neutralino_globals.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div id="app">
+  <nav class="menubar-row"><div class="brand"><img src="icon.svg" alt="" width="18" height="18"><span>Papyros</span></div><div id="menubar" class="menubar"></div></nav>
+  <div id="mb-menu" class="menu mb-menu hidden"></div>
+  <header class="topbar">
+    <div class="group">
+      <button id="btn-open" class="tb" title="Άνοιγμα (Ctrl+O)" data-label="Άνοιγμα"></button>
+      <button id="btn-save" class="tb" title="Αποθήκευση (Ctrl+S)" data-label="Αποθήκευση"></button>
+      <button id="btn-print" class="tb" title="Εκτύπωση (Ctrl+P)" aria-label="Εκτύπωση"></button>
+      <span class="sep"></span>
+      <button id="btn-undo" class="tb" title="Αναίρεση (Ctrl+Z)" aria-label="Αναίρεση"></button>
+      <button id="btn-redo" class="tb" title="Επανάληψη (Ctrl+Y)" aria-label="Επανάληψη"></button>
+    </div>
+    <div id="tools" class="group tools"></div>
+    <div class="group right">
+      <button id="btn-pg-prev" class="tb" title="Προηγούμενη σελίδα" aria-label="Προηγούμενη σελίδα"></button>
+      <label class="pg-nav"><input id="pg-input" class="input tiny" inputmode="numeric" aria-label="Σελίδα"><span id="pg-total"></span></label>
+      <button id="btn-pg-next" class="tb" title="Επόμενη σελίδα" aria-label="Επόμενη σελίδα"></button>
+      <span class="sep"></span>
+      <button id="btn-zoom-out" class="tb" title="Σμίκρυνση (Ctrl −)" aria-label="Σμίκρυνση"></button>
+      <button id="zoom-val" class="zoom-val" title="Μεγέθυνση">100% ▾</button>
+      <button id="btn-zoom-in" class="tb" title="Μεγέθυνση (Ctrl +)" aria-label="Μεγέθυνση"></button>
+      <span class="sep"></span>
+      <button id="btn-search" class="tb" title="Αναζήτηση (Ctrl+F)" aria-label="Αναζήτηση"></button>
+      <button id="btn-theme" class="tb" title="Φωτεινό / σκοτεινό θέμα" aria-label="Θέμα"></button>
+    </div>
+  </header>
+  <div id="modebar" class="modebar hidden"></div>
+  <div id="props" class="propsbar empty"></div>
+  <div id="tabbar" class="tabbar hidden"></div>
+  <div id="more-menu" class="menu hidden"></div>
+  <div id="ctx-menu" class="menu hidden"></div>
+
+  <section id="start" class="start">
+    <div class="start-inner">
+      <img src="icon.svg" alt="" width="72" height="72">
+      <h1>Papyros</h1>
+      <p class="muted">Διάβασε, σχολίασε, υπόγραψε και επεξεργάσου PDF — όλα τοπικά στον υπολογιστή σου.</p>
+      <div class="start-actions">
+        <button id="st-open" class="btn primary big">Άνοιγμα PDF</button>
+        <button id="st-merge" class="btn big">Συνένωση PDF</button>
+        <button id="st-images" class="btn big">Εικόνες σε PDF</button>
+        <button id="st-blank" class="btn big">Νέο κενό PDF</button>
+      </div>
+      <p class="muted small">ή σύρε αρχεία εδώ</p>
+      <div id="recent" class="recent"></div>
+    </div>
+  </section>
+
+  <section id="workspace" class="workspace hidden">
+    <aside class="sidebar">
+      <div class="side-tabs">
+        <button class="side-tab active" data-pane="pane-pages" data-ico="Files" title="Σελίδες"></button>
+        <button class="side-tab" data-pane="outline" data-ico="Bookmark" title="Σελιδοδείκτες"></button>
+        <button class="side-tab" data-pane="comments" data-ico="Comment" title="Σχόλια"></button>
+        <button class="side-tab" data-pane="forms" data-ico="Form" title="Φόρμα"></button>
+        <button class="side-tab" data-pane="attachments" data-ico="Paperclip" title="Συνημμένα"></button>
+      </div>
+      <div id="pane-pages" class="side-pane">
+        <div class="pane-head"><b>ΣΕΛΙΔΕΣ</b><span class="grow"></span><button id="pg-organize" class="btn sm" title="Οργάνωση σελίδων σε μεγάλη οθόνη">Οργάνωση</button></div>
+        <div id="thumbs" class="thumbs" tabindex="0"></div>
+      </div>
+      <div id="outline" class="side-pane hidden outline"></div>
+      <div id="comments" class="side-pane hidden comments"></div>
+      <div id="forms" class="side-pane hidden forms"></div>
+      <div id="attachments" class="side-pane hidden comments"></div>
+    </aside>
+    <main class="main">
+      <div id="searchbar" class="searchbar hidden">
+        <input id="search-input" class="input" placeholder="Αναζήτηση στο έγγραφο…" autocomplete="off">
+        <button id="search-case" class="sopt" title="Διάκριση πεζών / κεφαλαίων">Aa</button>
+        <button id="search-word" class="sopt" title="Ολόκληρες λέξεις">ab|</button>
+        <span id="search-count" class="muted small"></span>
+        <button id="search-prev" class="icon-btn sm" title="Προηγούμενο"></button>
+        <button id="search-next" class="icon-btn sm" title="Επόμενο"></button>
+        <button id="search-close" class="icon-btn sm" title="Κλείσιμο"></button>
+      </div>
+      <div id="viewer" class="viewer"></div>
+      <footer class="statusbar">
+        <button id="btn-sidebar" class="icon-btn sm" title="Εμφάνιση/απόκρυψη στήλης"></button>
+        <span id="doc-name" class="doc-name"></span>
+        <span class="grow"></span>
+        <span id="pg-count" class="muted small"></span>
+        <span class="sep"></span>
+        <button id="btn-fitw" class="icon-btn sm" title="Προσαρμογή στο πλάτος (Ctrl+0)"></button>
+        <button id="btn-fitp" class="icon-btn sm" title="Ολόκληρη σελίδα"></button>
+      </footer>
+    </main>
+  </section>
+  <div class="drop-hint">Άφησε τα αρχεία εδώ</div>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<div id="print-area" class="print-area"></div>
+</body>
+</html>

@@ -1,5 +1,5 @@
-// Βάζει τα αρχεία του Android πάνω στην κοινή μηχανή του Papyros, ώστε να χτιστεί το APK.
-// Η μηχανή (src/, renderer/, build.mjs) είναι στο αποθετήριο bmpapad81/papyros και είναι ίδια με των Windows.
+// Βάζει τα αρχεία του Android πάνω στη μηχανή του Papyros για Android (φάκελος engine/), ώστε να χτιστεί το APK.
+// Η μηχανή του Android είναι δική του, ξεχωριστή από των Windows (bmpapad81/papyros).
 // Χρήση: node scripts/assemble.mjs <φάκελος της μηχανής>   (στο GitHub Actions: engine)
 import fs from 'fs';
 import path from 'path';

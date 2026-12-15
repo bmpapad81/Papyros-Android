@@ -1,9 +1,8 @@
 # Φτιάχνει το Papyros για Android (APK) και το ανεβάζει στα Releases ως δοκιμαστική έκδοση.
 # Ξεκινά μόνο του με κάθε αλλαγή στο main, ή χειροκίνητα: Actions → Android → Run workflow.
 #
-# Η μηχανή του Papyros (επεξεργασία PDF) είναι κοινή με τα Windows και κατεβαίνει από το
-# bmpapad81/papyros (κλάδος main, ή όποιο tag/commit δοθεί στο «engine_ref»).
-# Αυτό το αποθετήριο έχει μόνο ό,τι αφορά το Android.
+# Η μηχανή του Papyros για Android (επεξεργασία PDF) είναι στον φάκελο engine/ αυτού του αποθετηρίου.
+# Είναι ξεχωριστή από των Windows (bmpapad81/papyros): αλλαγές εδώ δεν αγγίζουν τα Windows.
 #
 # Κλειδί υπογραφής (Settings → Secrets and variables → Actions → Secrets):
 #   ANDROID_KEYSTORE_BASE64    το αρχείο papyros-android.jks σε base64
@@ -19,11 +18,6 @@ on:
       - 'SECURITY.md'
       - 'THIRD_PARTY_NOTICES.md'
   workflow_dispatch:
-    inputs:
-      engine_ref:
-        description: 'Έκδοση της μηχανής του Papyros (κλάδος, tag ή commit)'
-        required: false
-        default: main
 
 permissions:
   contents: write
@@ -32,21 +26,11 @@ concurrency:
   group: android
   cancel-in-progress: true
 
-env:
-  ENGINE_REF: ${{ inputs.engine_ref || 'main' }}
-
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Κοινή μηχανή του Papyros
-        uses: actions/checkout@v4
-        with:
-          repository: bmpapad81/papyros
-          ref: ${{ env.ENGINE_REF }}
-          path: engine
 
       - uses: actions/setup-node@v4
         with:
@@ -113,7 +97,6 @@ jobs:
               sha256: crypto.createHash("sha256").update(bytes).digest("hex"), notes };
             fs.writeFileSync("update.json", JSON.stringify(u, null, 2));
             console.log(u);'
-          echo "Μηχανή: bmpapad81/papyros @ $(git -C engine rev-parse --short HEAD)"
           ls -la Papyros-Android-*
 
       - uses: actions/upload-artifact@v4
