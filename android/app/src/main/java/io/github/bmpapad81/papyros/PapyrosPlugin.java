@@ -666,6 +666,17 @@ public class PapyrosPlugin extends Plugin {
             }
             i.setType(mime);
             i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            // αποστολή με email: παραλήπτης, θέμα και μήνυμα έτοιμα
+            String email = call.getString("email", "");
+            if (email != null && !email.isEmpty()) i.putExtra(Intent.EXTRA_EMAIL, new String[] { email });
+            String subject = call.getString("subject", null);
+            if (subject != null && !subject.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, subject);
+            String text = call.getString("text", null);
+            if (text != null && !text.isEmpty()) i.putExtra(Intent.EXTRA_TEXT, text);
+            if (Boolean.TRUE.equals(call.getBoolean("emailOnly", false))) {
+                // μόνο εφαρμογές email στη λίστα
+                i.setSelector(new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")));
+            }
             Intent chooser = Intent.createChooser(i, call.getString("title", "Κοινοποίηση"));
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             getActivity().startActivity(chooser);
@@ -673,6 +684,20 @@ public class PapyrosPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Δεν ήταν δυνατή η κοινοποίηση: " + e.getMessage());
         }
+    }
+
+    // Χρώματα από την ταπετσαρία (Material You, Android 12+)
+    @PluginMethod
+    public void dynamicColors(PluginCall call) {
+        JSObject r = new JSObject();
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                Context c = getContext();
+                r.put("light", String.format("#%06X", 0xFFFFFF & c.getColor(android.R.color.system_accent1_600)));
+                r.put("dark", String.format("#%06X", 0xFFFFFF & c.getColor(android.R.color.system_accent1_200)));
+            } catch (Exception e) { /* χωρίς χρώματα συστήματος */ }
+        }
+        call.resolve(r);
     }
 
     @PluginMethod

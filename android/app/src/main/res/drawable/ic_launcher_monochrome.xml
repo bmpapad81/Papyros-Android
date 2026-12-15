@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Εικονίδιο με θέμα (Android 13+): σελίδα με αναδίπλωση και το «P». Το σύστημα το χρωματίζει. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M38,30 L62,30 L72,40 L72,76 Q72,78 70,78 L38,78 Q36,78 36,76 L36,32 Q36,30 38,30 Z
+            M46.5,46 L56,46 A7,7 0 0 1 56,60 L51.5,60 L51.5,69 L46.5,69 Z
+            M51.5,50.5 L55.5,50.5 A2.5,2.5 0 0 1 55.5,55.5 L51.5,55.5 Z" />
+    <path android:fillColor="#99FFFFFF" android:pathData="M62,30 L62,38 Q62,40 64,40 L72,40 Z" />
+</vector>

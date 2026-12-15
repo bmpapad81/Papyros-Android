@@ -9,6 +9,7 @@ engine/scripts/
 engine/src/mobile.js
 engine/src/mobile-scan.js
 engine/src/mobile-update.js
+engine/src/mobile-flow.js
 engine/src/mobile.css
 engine/src/platform-android.js
 engine/renderer/app.js

@@ -139,12 +139,18 @@ export const IO = {
 };
 
 // κοινοποίηση: τα αρχεία γράφονται προσωρινά και ανοίγει η λίστα εφαρμογών του Android
-export async function shareFiles(files, title = 'Κοινοποίηση') {
+// extra: { email, subject, text, emailOnly } για αποστολή με email (ανοίγει η εφαρμογή email με όλα έτοιμα)
+export async function shareFiles(files, title = 'Κοινοποίηση', extra = {}) {
   if (!native) { for (const f of files) await web.write(f.name, f.bytes); return; }
   const paths = [];
   for (const f of files) paths.push((await P.writeCache({ name: f.name, data: toBase64(f.bytes) })).path);
   const mime = files.every(f => mimeOf(f.name) === mimeOf(files[0].name)) ? mimeOf(files[0].name) : '*/*';
-  await P.share({ paths, mime, title });
+  await P.share({ paths, mime, title, ...extra });
+}
+// χρώματα από την ταπετσαρία (Android 12 και νεότερα): { light, dark } ή null
+export async function dynamicColors() {
+  if (!native) return { light: '#6750A4', dark: '#D0BCFF', demo: true };
+  try { const r = await P.dynamicColors(); return r && r.light ? r : null; } catch { return null; }
 }
 export async function printPdf(bytes, name) {
   if (!native) { const u = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); window.open(u); return; }
