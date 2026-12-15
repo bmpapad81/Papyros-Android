@@ -5,6 +5,7 @@ import { toast, modal, busy } from './dialogs.js';
 import { escapeXml, fmtBytes } from './core.js';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { startScan } from './mobile-scan.js';
+import { setTouchGesture } from './viewer.js';
 import { initUpdates, updatesScreen, currentVersion } from './mobile-update.js';
 
 let A;                           // λειτουργίες της εφαρμογής (app.js)
@@ -599,9 +600,11 @@ function rememberPos() {
 // ---------- Χειρονομίες: τσίμπημα για μεγέθυνση, διπλό πάτημα ----------
 function gestures() {
   const v = $('#viewer');
-  let pinch = null;
+  let pinch = null, twoFingers = false, gestureEnd = 0;
   const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   v.addEventListener('touchstart', e => {
+    // δύο δάχτυλα: σταματά η επιλογή με πλαίσιο που ξεκίνησε το πρώτο (το πράσινο διακεκομμένο πλαίσιο)
+    if (e.touches.length >= 2 && !twoFingers) { twoFingers = true; setTouchGesture(true); }
     if (e.touches.length === 2) {
       const r = v.getBoundingClientRect();
       pinch = { d0: dist(e.touches), z0: A.S.zoom, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top, k: 1 };
@@ -616,6 +619,7 @@ function gestures() {
     if (pages) pages.style.transform = `scale(${pinch.k})`;
   }, { passive: false });
   const end = () => {
+    if (twoFingers) { twoFingers = false; gestureEnd = Date.now(); setTouchGesture(false); }
     if (!pinch) return;
     const p = pinch; pinch = null;
     const pages = v.querySelector('.pages');
@@ -625,11 +629,15 @@ function gestures() {
   v.addEventListener('touchend', e => { if (e.touches.length < 2) end(); }, { passive: true });
   v.addEventListener('touchcancel', end, { passive: true });
   // διπλό πάτημα: προσαρμογή στο πλάτος ↔ διπλάσια μεγέθυνση
-  let last = 0;
+  // (τα δύο δάχτυλα που σηκώνονται μετά το τσίμπημα δεν μετράνε ως διπλό πάτημα: αλλιώς η μεγέθυνση χανόταν)
+  let last = 0, lx = 0, ly = 0;
   v.addEventListener('pointerup', e => {
     if (e.pointerType !== 'touch' || A.S.tool !== 'select') return;
+    if (twoFingers || Date.now() - gestureEnd < 500) { last = 0; return; }
     const now = Date.now();
-    if (now - last < 300) {
+    const near = Math.hypot(e.clientX - lx, e.clientY - ly) < 48;
+    lx = e.clientX; ly = e.clientY;
+    if (now - last < 300 && near) {
       const r = v.getBoundingClientRect();
       if (A.S.fit === 'width') A.setZoom(A.S.zoom * 2, null, { x: e.clientX - r.left, y: e.clientY - r.top });
       else { A.S.fit = 'width'; A.applyFit(); }
