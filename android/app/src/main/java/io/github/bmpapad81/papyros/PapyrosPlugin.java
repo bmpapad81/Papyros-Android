@@ -399,11 +399,15 @@ public class PapyrosPlugin extends Plugin {
         intent.setAction(Intent.ACTION_MAIN);
         intent.setData(null);
         JSArray files = new JSArray();
+        String via = Intent.ACTION_VIEW.equals(action) ? "view" : "share";
+        String from = sourceAppLabel();
         for (Uri u : uris) {
             try {
                 JSObject f = copyToCache(u);
                 // τα αρχεία από άλλη εφαρμογή συνήθως δεν επιτρέπουν εγγραφή: η αποθήκευση θα ζητήσει νέο αρχείο
                 f.put("writable", false);
+                f.put("via", via);
+                if (from != null) f.put("from", from);
                 files.put(f);
                 synchronized (pendingFiles) { pendingFiles.add(f); }
             } catch (Exception e) {
@@ -415,6 +419,20 @@ public class PapyrosPlugin extends Plugin {
         JSObject data = new JSObject();
         data.put("files", files);
         notifyListeners("filesOpened", data);
+    }
+
+    // όνομα της εφαρμογής που έστειλε το αρχείο (π.χ. «Gmail»), αν το δίνει το Android
+    private String sourceAppLabel() {
+        try {
+            Activity a = getActivity();
+            if (a == null) return null;
+            Uri ref = a.getReferrer();
+            if (ref == null || !"android-app".equals(ref.getScheme())) return null;
+            String pkg = ref.getHost();
+            if (pkg == null || pkg.equals(getContext().getPackageName())) return null;
+            android.content.pm.PackageManager pm = getContext().getPackageManager();
+            return String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (Exception e) { return null; }
     }
 
     @PluginMethod
@@ -439,12 +457,26 @@ public class PapyrosPlugin extends Plugin {
             i.setType("image/*");
         } else if ("pdf".equals(type)) {
             i.setType("application/pdf");
+        } else if ("office".equals(type)) {
+            i.setType("*/*");
+            i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint" });
         } else {
             i.setType("*/*");
             i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "image/*",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword" });
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint" });
         }
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.getBoolean("multiple", false));
+        // «Λήψεις»: η επιλογή αρχείων ανοίγει κατευθείαν στον φάκελο Λήψεις
+        if ("downloads".equals(call.getString("initial", "")) && Build.VERSION.SDK_INT >= 26) {
+            i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload"));
+        }
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
         startActivityForResult(call, i, "openResult");
     }

@@ -13,6 +13,7 @@ import {
 } from './viewer.js';
 import { initSidebar, rotatePages, deletePages, duplicatePages, moveSelected, selectedPageIds, markSelected } from './sidebar.js';
 import { docxToPdf, isDocxName, isDocName, looksDocx } from './docx-import.js';
+import { xlsxToPdf, pptxToPdf, isXlsxName, isPptxName, isOldOfficeName, officeKind } from './office-import.js';
 import { buildPdf, COMPRESS_LEVELS, rasterizePdf, renderPdfPages, toDocx, toText } from './save.js';
 import { toast, modal, confirmBox, askPassword, busy, signatureDialog, stampDialog, fileToDataUrl, loadImg } from './dialogs.js';
 import {
@@ -39,7 +40,7 @@ const baseName = n => (n || 'έγγραφο').replace(/\.[^.]+$/, '');
 
 // ---------- Είσοδος / Έξοδος αρχείων ----------
 const F_PDF = [{ name: 'PDF', extensions: ['pdf'] }];
-const F_OPEN = [{ name: 'PDF, Word και εικόνες', extensions: ['pdf', 'docx', ...IMG_EXT] }, { name: 'PDF', extensions: ['pdf'] }, { name: 'Word', extensions: ['docx'] }, { name: 'Εικόνες', extensions: IMG_EXT }];
+const F_OPEN = [{ name: 'PDF, Office και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', ...IMG_EXT] }, { name: 'PDF', extensions: ['pdf'] }, { name: 'Office', extensions: ['docx', 'xlsx', 'pptx'] }, { name: 'Εικόνες', extensions: IMG_EXT }];
 
 // ---------- Πρόσφατα ----------
 function recent() { return kv.getJSON('recent', []); }
@@ -124,6 +125,16 @@ async function sourcesFromFiles(files) {
     if (extOf(f.name) === 'pdf' || (!IMG_EXT.includes(extOf(f.name)) && looksPdf(f.data))) {
       try { out.push(await loadSource(f.data, f.name, askPassword)); }
       catch (e) { if (!e?.cancelled) toast(`Δεν ήταν δυνατό το άνοιγμα του «${f.name}»: ${e?.message || e}`, 'error', 6000); }
+    } else if (isXlsxName(f.name) || isPptxName(f.name) || (!IMG_EXT.includes(extOf(f.name)) && ['xlsx', 'pptx'].includes(officeKind(f.data)))) {
+      // Excel / PowerPoint: μετατροπή σε PDF
+      const kind = isXlsxName(f.name) ? 'xlsx' : isPptxName(f.name) ? 'pptx' : officeKind(f.data);
+      try {
+        busy(kind === 'xlsx' ? 'Μετατροπή του Excel…' : 'Μετατροπή της παρουσίασης…');
+        const pdf = await (kind === 'xlsx' ? xlsxToPdf : pptxToPdf)(f.data, { title: baseName(f.name) });
+        out.push(await loadSource(pdf, baseName(f.name) + '.pdf'));
+      } catch (e) { toast(`Δεν ήταν δυνατό το άνοιγμα του «${f.name}»: ${e?.message || e}`, 'error', 6000); }
+    } else if (isOldOfficeName(f.name)) {
+      toast(`Το «${f.name}» είναι παλιό αρχείο Office. Άνοιξέ το στο Excel ή στο PowerPoint και αποθήκευσέ το ως .xlsx ή .pptx.`, 'warn', 8000);
     } else if (isDocxName(f.name) || (!IMG_EXT.includes(extOf(f.name)) && looksDocx(f.data))) {
       // Word (.docx): μετατροπή σε PDF
       try {
@@ -134,7 +145,7 @@ async function sourcesFromFiles(files) {
     } else if (isDocName(f.name)) {
       toast(`Το «${f.name}» είναι παλιό αρχείο Word (.doc). Άνοιξέ το στο Word και αποθήκευσέ το ως .docx, και μετά άνοιξέ το εδώ.`, 'warn', 8000);
     } else if (!IMG_EXT.includes(extOf(f.name))) {
-      toast(`Το «${f.name}» δεν είναι PDF, έγγραφο Word ή εικόνα.`, 'warn', 6000);
+      toast(`Το «${f.name}» δεν είναι PDF, αρχείο Office ή εικόνα.`, 'warn', 6000);
     }
   }
   if (imgs.length) {
@@ -160,6 +171,7 @@ async function openFiles(files, { replace = true } = {}) {
       S.filePath = single ? firstPdf.path : null;
       S.fileName = single ? firstPdf.name : (firstPdf ? baseName(firstPdf.name) + ' (συνένωση).pdf' : srcs[0].name);
       if (single) addRecent(firstPdf.path, firstPdf.name);
+      else if (files.length === 1 && files[0].path && /\.(docx|xlsx|pptx)$/i.test(files[0].name)) addRecent(files[0].path, files[0].name);   // Office: στα πρόσφατα με το δικό του όνομα
       const enc = srcs[0]?.encrypted ? srcs[0] : null;
       S.security = enc && enc.libOk && enc.password ? { userPassword: enc.password, ownerPassword: '', permissions: undefined } : null;
       if (enc && !enc.libOk) toast('Το αρχείο είναι κλειδωμένο με τρόπο που δεν υποστηρίζεται: κατά την αποθήκευση οι σελίδες του θα γίνουν εικόνες.', 'warn', 7000);

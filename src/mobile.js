@@ -1,13 +1,13 @@
 // Papyros για Android: κέλυφος για κινητό και tablet πάνω στην ίδια «μηχανή» με τα Windows.
 // Φορτώνεται μόνο στο χτίσιμο για Android (βλ. app.js, __ANDROID__).
-import { IO, kv, native, shareFiles, printPdf, keepAwake, onBackButton, moveToBack, Win, dynamicColors } from './platform.js';
+import { IO, kv, native, shareFiles, printPdf, keepAwake, onBackButton, moveToBack, Win, dynamicColors, readInbox } from './platform.js';
 import { toast, modal, busy, signatureDialog } from './dialogs.js';
-import { escapeXml, fmtBytes } from './core.js';
+import { escapeXml, fmtBytes, proxyOf } from './core.js';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { startScan } from './mobile-scan.js';
 import { setTouchGesture } from './viewer.js';
 import { initUpdates, updatesScreen, currentVersion } from './mobile-update.js';
-import { initFlows, startFlow, onDocShownFlow, onDocClosedFlow, renderBar as renderFlowBar, SCENARIOS, sendScreen } from './mobile-flow.js';
+import { initFlows, startFlow, startTask, onDocShownFlow, onDocClosedFlow, renderBar as renderFlowBar, sendScreen, allTasks, subOf, taskEditor, deleteTask } from './mobile-flow.js';
 
 let A;                           // λειτουργίες της εφαρμογής (app.js)
 const $ = s => document.querySelector(s);
@@ -60,6 +60,11 @@ const SV = {
   compress: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M12 9v2M12 13v2M10 17h4"/>',
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  play: '<path d="M7 4.5l12 7.5-12 7.5z" fill="currentColor" stroke-width="1.4"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  text: '<path d="M5 6h14M12 6v13M9 19h6"/>',
+  up: '<path d="M6 15l6-6 6 6"/>',
+  tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/>',
 };
 const sv = (n, s = 22) => `<svg class="sv" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SV[n]}</svg>`;
 
@@ -74,7 +79,7 @@ const pref = {
   get resume() { return kv.get('mResume') !== '0'; },
 };
 const ACCENTS = [
-  ['teal', 'Πράσινο Papyros', '#0f766e', '#2dd4bf'], ['blue', 'Μπλε', '#1d5fc4', '#7aa7ff'], ['purple', 'Μωβ', '#6d3fc0', '#b39cff'],
+  ['teal', 'Πράσινο Papyros', '#13786B', '#3CC4B2'], ['blue', 'Μπλε', '#1d5fc4', '#7aa7ff'], ['purple', 'Μωβ', '#6d3fc0', '#b39cff'],
   ['orange', 'Πορτοκαλί', '#c2540a', '#fb923c'], ['red', 'Κόκκινο', '#b42335', '#f87171'],
 ];
 // «Αυτόματο»: το χρώμα έρχεται από την ταπετσαρία (Android 12+). Κρατιέται για γρήγορη εκκίνηση.
@@ -164,46 +169,90 @@ function actionSheet(title, items) {
 // ---------- Αρχική ----------
 function pins() { return kv.getJSON('mPins', []); }
 function setPins(p) { kv.setJSON('mPins', p); }
+const hhmm = d => d.toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 function relTime(t) {
   if (!t) return '';
   const d = new Date(t), now = new Date();
-  const same = d.toDateString() === now.toDateString();
   const y = new Date(now); y.setDate(now.getDate() - 1);
-  const hm = d.toLocaleTimeString('el-GR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  if (same) return 'Σήμερα, ' + hm;
-  if (d.toDateString() === y.toDateString()) return 'Χθες, ' + hm;
-  return d.toLocaleDateString('el-GR', { day: 'numeric', month: 'short' }) + ', ' + hm;
+  if (d.toDateString() === now.toDateString()) return 'Σήμερα, ' + hhmm(d);
+  if (d.toDateString() === y.toDateString()) return 'Χθες, ' + hhmm(d);
+  return d.toLocaleDateString('el-GR', { day: 'numeric', month: 'short' }) + ', ' + hhmm(d);
 }
-// στοιχεία για κάθε αρχείο: σελίδες και μικρογραφία της πρώτης σελίδας (για τη λίστα)
+function ago(t) {
+  const m = Math.round((Date.now() - t) / 60000);
+  if (m < 1) return 'μόλις τώρα';
+  if (m < 60) return `πριν από ${m} ${m === 1 ? 'λεπτό' : 'λεπτά'}`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `πριν από ${h} ${h === 1 ? 'ώρα' : 'ώρες'}`;
+  return relTime(t);
+}
+function dayLabel(t) {
+  const d = new Date(t || 0), now = new Date();
+  const y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return 'ΣΗΜΕΡΑ';
+  if (d.toDateString() === y.toDateString()) return 'ΧΘΕΣ';
+  if (now - d < 6 * 864e5) return d.toLocaleDateString('el-GR', { weekday: 'long' }).toUpperCase();
+  return d.toLocaleDateString('el-GR', { day: 'numeric', month: 'long' }).toUpperCase();
+}
+// στοιχεία για κάθε αρχείο: σελίδες, μικρογραφία, υπογραφές (για τη λίστα)
 const meta = () => kv.getJSON('mMeta', {});
+function setMeta(key, patch) {
+  if (!key) return;
+  const all = meta();
+  const m = { ...(all[key] || {}), ...patch };
+  delete all[key]; all[key] = m;
+  const keys = Object.keys(all);
+  while (keys.length > 40) delete all[keys.shift()];
+  kv.setJSON('mMeta', all);
+}
 function captureMeta() {
   const S = A.S, key = S.filePath;
   if (!key) return;
-  setTimeout(() => {
+  setTimeout(async () => {
     try {
       const cv = document.querySelector('.thumbs .thumb canvas') || document.querySelector('#viewer .page canvas');
-      const all = meta();
-      const m = all[key] || {};
-      m.n = S.pages.length;
+      const patch = { n: S.pages.length };
       if (cv && cv.width > 10) {
         const k = 120 / cv.width, c = document.createElement('canvas');
         c.width = 120; c.height = Math.round(cv.height * k);
         const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(cv, 0, 0, c.width, c.height);
-        m.th = c.toDataURL('image/jpeg', 0.6);
+        patch.th = c.toDataURL('image/jpeg', 0.6);
       }
-      delete all[key]; all[key] = m;
-      const keys = Object.keys(all);
-      while (keys.length > 40) delete all[keys.shift()];
-      kv.setJSON('mMeta', all);
+      // «Θέλει υπογραφή»: κενό πεδίο υπογραφής μέσα στο PDF
+      patch.needSign = await emptySigField();
+      if (patch.needSign) patch.signed = false;
+      setMeta(key, patch);
+      if (!document.body.classList.contains('m-doc')) renderHome();
     } catch (e) { console.warn(e); }
   }, 1600);
 }
+async function emptySigField() {
+  const S = A.S;
+  let found = false, empty = false;
+  for (const p of S.pages.slice(0, 30)) {
+    try {
+      const anns = await proxyOf(p).getAnnotations();
+      for (const a of anns) if (a.subtype === 'Widget' && a.fieldType === 'Sig') { found = true; if (!a.fieldValue) empty = true; }
+    } catch { }
+  }
+  return found && empty;
+}
+const hasPapyrosSign = () => A.S.pages.some(p => (p.anns || []).some(a => a.type === 'image' && a.signature));
+// όταν αποθηκεύεται έγγραφο με υπογραφή: «Υπογεγραμμένο»
+function markSigned(path = A.S.filePath) { if (path) setMeta(path, { signed: true, needSign: false }); }
+
+// εικονίδιο αρχείου με ετικέτα τύπου (PDF / DOCX / XLSX / PPTX / JPG)
+const KIND = { pdf: ['PDF', '#D32F2F'], docx: ['DOCX', '#2B579A'], doc: ['DOC', '#2B579A'], xlsx: ['XLSX', '#217346'], xls: ['XLS', '#217346'], pptx: ['PPTX', '#C43E1C'], ppt: ['PPT', '#C43E1C'], jpg: ['JPG', '#7B5BA6'], jpeg: ['JPG', '#7B5BA6'], png: ['PNG', '#7B5BA6'] };
+function fileIcon(name, th) {
+  const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] || 'pdf').toLowerCase();
+  const [l, c] = KIND[ext] || ['PDF', '#D32F2F'];
+  return `<span class="m-fic">${th ? `<img src="${th}" alt="">` : ''}<span class="m-fbadge" style="background:${c}">${l}</span></span>`;
+}
 const thumbHtml = (m, cls = '') => m?.th ? `<img class="m-th ${cls}" src="${m.th}" alt="">` : `<span class="m-pdf ${cls}">PDF</span>`;
 function recentItems() {
-  const p = pins(), r = A.recent();
+  const p = pins(), r = [...A.recent()].sort((a, b) => (b.t || 0) - (a.t || 0));
   return [...r.filter(x => p.includes(x.path)), ...r.filter(x => !p.includes(x.path))];
 }
-function greet() { const hr = new Date().getHours(); return hr < 5 ? 'Καλησπέρα' : hr < 13 ? 'Καλημέρα' : 'Καλησπέρα'; }
 let homeTab = 'home';
 function setHomeTab(t) {
   homeTab = t;
@@ -211,74 +260,210 @@ function setHomeTab(t) {
   document.querySelectorAll('#m-home [data-tab]').forEach(x => x.classList.toggle('on', x.dataset.tab === t));
   if (t === 'tools') renderTools($('#m-tools-home'), false);
 }
+
+// μια γραμμή στα «Πρόσφατα»: τύπος, όνομα, ώρα · σελίδες, και ετικέτα κατάστασης
+function recentRow(x, i, M, p) {
+  const m = M[x.path] || {};
+  const chip = m.signed ? '<span class="m-chip-ok">Υπογεγραμμένο</span>' : m.needSign ? '<span class="m-chip-warn">Θέλει υπογραφή</span>' : '';
+  const when = new Date(x.t || 0);
+  const time = dayLabel(x.t) === 'ΣΗΜΕΡΑ' || dayLabel(x.t) === 'ΧΘΕΣ' ? hhmm(when) : relTime(x.t);
+  return `<div class="m-rrow">
+    <button class="m-rrow-main" data-open="${i}">${fileIcon(x.name)}<span class="m-rrow-t">
+      <b>${p.includes(x.path) ? `<i class="m-pin" aria-label="Καρφιτσωμένο">${sv('pin', 13)}</i>` : ''}${escapeXml(x.name)}</b>
+      <small><span>${escapeXml(time)}${m.n ? ` · ${m.n} σελ.` : ''}</span>${chip}</small></span></button>
+    <button class="m-ib" data-more="${i}" aria-label="Επιλογές για ${escapeXml(x.name)}">${sv('more', 20)}</button></div>`;
+}
+function recentGroups(items, { pinned = false } = {}) {
+  const M = meta(), p = pins();
+  let html = '', cur = null, open = false;
+  items.forEach((x, i) => {
+    const g = pinned && p.includes(x.path) ? 'ΚΑΡΦΙΤΣΩΜΕΝΑ' : dayLabel(x.t);
+    if (g !== cur) { if (open) html += '</div>'; html += `<h3 class="m-day">${g}</h3><div class="m-rcard">`; cur = g; open = true; }
+    html += recentRow(x, i, M, p);
+  });
+  if (open) html += '</div>';
+  return html;
+}
+function bindRecent(host, items) {
+  host.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openRecent(items[+b.dataset.open])));
+  host.querySelectorAll('[data-more]').forEach(b => b.addEventListener('click', () => fileMenu(items[+b.dataset.more])));
+}
+async function fileMenu(it) {
+  const pinned = pins().includes(it.path);
+  const pick = await actionSheet(it.name, [
+    { icon: 'sign', label: 'Υπογραφή και αποστολή', run: () => startTaskWith('sign-send', it) },
+    { icon: 'compress', label: 'Μικρό PDF για email', run: () => startTaskWith('small-mail', it) },
+    { icon: 'pin', label: pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή', run: () => setPins(pinned ? pins().filter(x => x !== it.path) : [it.path, ...pins()]) },
+    { icon: 'share', label: 'Κοινοποίηση', run: async () => { try { const f = await IO.readPath(it.path); await shareFiles([{ name: f.name, bytes: f.data }]); } catch { toast('Το αρχείο δεν βρέθηκε', 'error'); } } },
+    { icon: 'trash', label: 'Αφαίρεση από τη λίστα', danger: true, run: () => { kv.setJSON('recent', A.recent().filter(x => x.path !== it.path)); setPins(pins().filter(x => x !== it.path)); } },
+  ]);
+  if (pick) { await pick.run(); renderHome(); }
+}
+// εργασία με αρχείο που έχει ήδη επιλεγεί από τη λίστα
+async function startTaskWith(id, it) {
+  const t = allTasks().find(x => x.id === id);
+  if (!t) return;
+  startTask({ ...t, steps: t.steps[0] === 'open' ? t.steps : t.steps }, { fileFirst: true });
+  await openRecent(it);
+}
+
+// ---------- Κάρτα «Νέο αρχείο από …» (αρχεία που μοιράστηκαν στο Papyros) ----------
+const inbox = () => kv.getJSON('mInbox', []);
+const setInbox = l => kv.setJSON('mInbox', l);
+const isOffice = n => /\.(docx|xlsx|pptx)$/i.test(n);
+const kindName = n => { const e = (n.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase(); return { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', pdf: 'PDF' }[e] || 'Εικόνα'; };
+function inboxCard() {
+  const it = inbox().find(x => !x.later);
+  if (!it) return '';
+  const from = it.from ? `από ${it.from}` : 'από άλλη εφαρμογή';
+  return `<div class="m-inbox" data-inbox="${escapeXml(it.path)}">
+    <div class="m-ib-top">${sv('mail', 16)}<span>Νέο αρχείο ${escapeXml(from)} · ${escapeXml(ago(it.t))}</span><button class="m-ib" data-ix aria-label="Απόρριψη">${sv('close', 18)}</button></div>
+    <div class="m-ib-file">${fileIcon(it.name)}<span><b>${escapeXml(it.name)}</b><small>${kindName(it.name)}${it.size ? ' · ' + fmtBytes(it.size) : ''}</small></span></div>
+    <div class="m-ib-acts"><button class="m-btn m-blue" data-iopen>${sv(isOffice(it.name) ? 'file' : 'folder', 18)}${isOffice(it.name) ? "Κάν' το PDF" : 'Άνοιγμα'}</button><button class="m-pillbtn" data-ilater>Αργότερα</button></div>
+  </div>`;
+}
+async function openInbox(it) {
+  try {
+    const f = await readInbox(it);
+    if (!f?.data) throw new Error();
+    setInbox(inbox().filter(x => x.path !== it.path));
+    await A.openFiles([f]);
+  } catch {
+    setInbox(inbox().filter(x => x.path !== it.path));
+    toast('Το αρχείο δεν βρέθηκε πια. Στείλ’ το ξανά στο Papyros.', 'error');
+    renderHome();
+  }
+}
+function bindInbox(host) {
+  const el = host.querySelector('[data-inbox]');
+  if (!el) return;
+  const it = inbox().find(x => x.path === el.dataset.inbox);
+  el.querySelector('[data-iopen]').addEventListener('click', () => openInbox(it));
+  el.querySelector('[data-ilater]').addEventListener('click', () => { setInbox(inbox().map(x => x.path === it.path ? { ...x, later: true } : x)); toast('Θα το βρεις στα «Αρχεία»'); renderHome(); });
+  el.querySelector('[data-ix]').addEventListener('click', () => { setInbox(inbox().filter(x => x.path !== it.path)); renderHome(); });
+}
+
+// ---------- Εργαλεία της αρχικής: 4 σταθερά + 2 που διαλέγει ο χρήστης ----------
+const QUICK_FIXED = ['compress', 'tool:sign', 'export-word', 'm-office'];
+const QUICK_DESC = {
+  compress: 'Μικρότερο αρχείο για email', 'tool:sign': 'Υπόγραψε στην οθόνη', 'export-word': 'Για να το διορθώσεις', 'm-office': 'Word, Excel, PowerPoint',
+  combine: 'Πολλά PDF σε ένα', 'images-to-pdf': 'Φωτογραφίες σε ένα αρχείο', 'm-scan': 'Χαρτί σε PDF', ocr: 'Κείμενο από σκαναρισμένο', security: 'Κλείδωμα του αρχείου',
+};
+const QUICK_NAME = { compress: 'Συμπίεση', combine: 'Συνένωση', 'images-to-pdf': 'Εικόνες σε PDF', 'tool:sign': 'Υπογραφή', 'm-scan': 'Σάρωση' };
+const QUICK_ICON = { compress: 'compress', 'tool:sign': 'sign', 'export-word': 'word', 'm-office': 'file', combine: 'combine', 'images-to-pdf': 'image', 'm-scan': 'camera', security: 'lock', ocr: 'text', 'm-share': 'share', print: 'printer' };
+const quickFav = () => { const q = kv.getJSON('mQuick', null); return Array.isArray(q) && q.length === 2 ? q : ['combine', 'images-to-pdf']; };
+function quickTile(k, fav) {
+  const t = toolByCmd(k);
+  if (!t) return '';
+  const ic = QUICK_ICON[k] ? sv(QUICK_ICON[k], 20) : t[1] ? A.ico(t[1], 20) : sv('grid', 20);
+  return `<button class="m-qt${fav ? ' m-qt-fav' : ''}" data-c="${k}"><span class="m-qic">${ic}</span><span class="m-qt-t"><b>${escapeXml(QUICK_NAME[k] || A.tr(t[0]).replace(/…$/, ''))}</b><small>${escapeXml(QUICK_DESC[k] || A.tr(t[3] || ''))}</small></span>${fav ? `<i class="m-qfav">${sv('star', 11)}</i>` : ''}</button>`;
+}
+function quickSheet() {
+  sheet({
+    title: 'Τα 2 δικά σου εργαλεία', cls: 'm-tall',
+    body: `<p class="m-note" style="text-align:left;margin:0 4px 10px">Διάλεξε δύο εργαλεία για την αρχική. Τα άλλα τέσσερα μένουν σταθερά.</p><div class="m-qpick"></div>`,
+    onOpen: (el, close) => {
+      const host = el.querySelector('.m-qpick');
+      const draw = () => {
+        const sel = quickFav();
+        host.innerHTML = allTools().sort((a, b) => CAT_ORDER.indexOf(a[0]) - CAT_ORDER.indexOf(b[0])).map(([cat, list]) => {
+          const rows = list.filter(t => !QUICK_FIXED.includes(t[2]) && !t[2].startsWith('m-share')).map(t => `<button class="m-trow ${sel.includes(t[2]) ? 'm-sel' : ''}" data-q="${t[2]}"><span class="m-tic" style="--c:${CAT_COLORS[cat] || '#13786B'}">${t[1] ? A.ico(t[1], 20) : sv(QUICK_ICON[t[2]] || 'grid', 20)}</span><span><b>${escapeXml(A.tr(t[0]))}</b></span>${sel.includes(t[2]) ? `<i class="m-qcheck">${sv('check', 16)}</i>` : ''}</button>`).join('');
+          return rows ? `<h3 class="m-label m-catl"><i style="background:${CAT_COLORS[cat] || '#13786B'}"></i>${escapeXml((CAT_NAMES[cat] || cat).toUpperCase())}</h3><div class="m-list">${rows}</div>` : '';
+        }).join('');
+        host.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => {
+          const k = b.dataset.q, s = quickFav();
+          if (s.includes(k)) return;
+          kv.setJSON('mQuick', [s[1], k]);
+          draw(); renderHome();
+          toast('Μπήκε στην αρχική');
+        }));
+      };
+      draw(); void close;
+    },
+  });
+}
+
+// ---------- Έτοιμες εργασίες ----------
+function taskCard(t) {
+  return `<button class="m-task" data-task="${t.id}" style="--c:${t.color}"><span class="m-tk-ic">${sv(t.icon in SV ? t.icon : 'play', 19)}</span><i class="m-tk-pl">${sv('play', 17)}</i><b>${escapeXml(t.name)}</b><small>${escapeXml(subOf(t))}</small></button>`;
+}
+function tasksSheet() {
+  sheet({
+    title: 'Έτοιμες εργασίες', cls: 'm-tall',
+    body: `<div class="m-tklist"></div><button class="m-dash" data-new>${sv('plus', 18)}Φτιάξε δική σου εργασία</button>`,
+    onOpen: (el, close) => {
+      const draw = () => {
+        const mine = kv.getJSON('mTasks', []);
+        el.querySelector('.m-tklist').innerHTML = `<div class="m-list">${allTasks().map(t => `<div class="m-trow2"><button class="m-trow" data-run="${t.id}"><span class="m-tic" style="--c:${t.color}">${sv(t.icon in SV ? t.icon : 'play', 20)}</span><span><b>${escapeXml(t.name)}</b><small>${escapeXml(subOf(t))}</small></span></button>${mine.some(x => x.id === t.id) ? `<button class="m-ib" data-edit="${t.id}" aria-label="Αλλαγή">${sv('edit', 18)}</button><button class="m-ib" data-del="${t.id}" aria-label="Διαγραφή">${sv('trash', 18)}</button>` : ''}</div>`).join('')}</div>`;
+      };
+      draw();
+      el.addEventListener('click', e => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.dataset.run) { close(); setTimeout(() => startTask(b.dataset.run), 200); }
+        else if (b.dataset.edit) { const t = kv.getJSON('mTasks', []).find(x => x.id === b.dataset.edit); close(); setTimeout(() => taskEditor(t), 200); }
+        else if (b.dataset.del) { deleteTask(b.dataset.del); draw(); renderHome(); toast('Η εργασία διαγράφηκε'); }
+        else if (b.hasAttribute('data-new')) { close(); setTimeout(() => taskEditor(), 200); }
+      });
+    },
+  });
+}
+
 function renderHome() {
-  const items = recentItems(), M = meta(), p = pins(), pos = kv.getJSON('mPos', {});
-  $('#m-greet').textContent = greet();
+  const items = recentItems(), M = meta(), pos = kv.getJSON('mPos', {});
+  // νέο αρχείο από άλλη εφαρμογή
+  const ib = $('#m-inbox');
+  ib.innerHTML = inboxCard();
+  bindInbox(ib);
   // συνέχεια από εκεί που σταμάτησες
   const last = [...A.recent()].sort((x, y) => (y.t || 0) - (x.t || 0))[0];
   const cont = $('#m-cont');
   if (last) {
-    const m = M[last.path] || {}, pg = (pos[last.path] || 0) + 1, n = m.n || 0;
-    cont.innerHTML = `<button class="m-cont" data-cont>${thumbHtml(m)}<span class="m-cont-t"><em>ΣΥΝΕΧΕΙΑ</em><b>${escapeXml(last.name)}</b><small>${n ? `Σελίδα ${Math.min(pg, n)} από ${n}` : escapeXml(relTime(last.t))}</small>${n ? `<i class="m-bar2"><i style="width:${Math.round(100 * Math.min(pg, n) / n)}%"></i></i>` : ''}</span><span class="m-go">${sv('arrow', 20)}</span></button>`;
+    const m = M[last.path] || {}, n = m.n || 0, pg = Math.min((pos[last.path] || 0) + 1, n || 1);
+    cont.innerHTML = `<button class="m-cont" data-cont><span class="m-cont-th">${m.th ? `<img src="${m.th}" alt="">` : fileIcon(last.name)}</span><span class="m-cont-t"><em>Συνέχισε από εκεί που έμεινες</em><b>${escapeXml(last.name)}</b><small>${n ? `Σελίδα ${pg} από ${n}` : escapeXml(relTime(last.t))}</small>${n ? `<i class="m-bar2"><i style="width:${Math.max(4, Math.round(100 * pg / n))}%"></i></i>` : ''}</span></button>`;
     cont.querySelector('[data-cont]').addEventListener('click', () => openRecent(last));
   } else cont.innerHTML = '';
-  // πρόσφατα σε κάρτες (κινητό) και λίστα δεξιά (tablet)
-  const rr = items.slice(0, 8).map((x, i) => {
-    const m = M[x.path] || {}, pg = (pos[x.path] || 0) + 1;
-    return `<button class="m-rc" data-ri="${i}"><span class="m-rc-th">${thumbHtml(m)}</span><b>${escapeXml(x.name)}</b><small>${m.n ? `Σελ. ${Math.min(pg, m.n)} από ${m.n}` : escapeXml(relTime(x.t))}</small></button>`;
-  }).join('');
-  $('#m-rr').innerHTML = rr;
-  $('#m-rr-head').classList.toggle('hidden', !items.length);
-  $('#m-aside-list').innerHTML = items.slice(0, 7).map((x, i) => {
-    const m = M[x.path] || {}, pg = (pos[x.path] || 0) + 1;
-    return `<button class="m-al" data-ri="${i}">${thumbHtml(m)}<span><b>${escapeXml(x.name)}</b><small>${m.n ? `Σελ. ${Math.min(pg, m.n)} από ${m.n} · ` : ''}${escapeXml(relTime(x.t))}</small>${m.n ? `<i class="m-bar2"><i style="width:${Math.round(100 * Math.min(pg, m.n) / m.n)}%"></i></i>` : ''}</span></button>`;
-  }).join('') || `<p class="m-note" style="text-align:left">Τα αρχεία που ανοίγεις θα εμφανίζονται εδώ.</p>`;
-  document.querySelectorAll('#m-home [data-ri]').forEach(b => b.addEventListener('click', () => openRecent(items[+b.dataset.ri])));
-  // όλα τα αρχεία (καρτέλα «Αρχεία»)
+  $('#m-hero').classList.toggle('m-hero-two', !!(ib.innerHTML && cont.innerHTML));
+  // εργαλεία: 4 σταθερά + 2 δικά σου
+  $('#m-qtools').innerHTML = [...QUICK_FIXED.map(k => quickTile(k, false)), ...quickFav().map(k => quickTile(k, true))].join('');
+  // έτοιμες εργασίες
+  $('#m-tasks').innerHTML = allTasks().map(taskCard).join('');
+  // πρόσφατα ανά ημέρα (κινητό: στη σελίδα, tablet: δεξιά στήλη)
+  const few = items.slice(0, 5);
+  const rg = $('#m-rgroups');
+  rg.innerHTML = few.length ? recentGroups(few) : `<div class="m-rcard m-empty">${sv('file', 30)}<p>Τα αρχεία που ανοίγεις θα εμφανίζονται εδώ.</p></div>`;
+  bindRecent(rg, few);
+  $('#m-rhead').classList.toggle('hidden', !items.length);
+  const aside = $('#m-aside-list');
+  const sideItems = items.slice(0, 8);
+  aside.innerHTML = sideItems.length ? recentGroups(sideItems) : `<p class="m-note" style="text-align:left">Τα αρχεία που ανοίγεις θα εμφανίζονται εδώ.</p>`;
+  bindRecent(aside, sideItems);
+  // καρτέλα «Αρχεία»: όλα, με τα καρφιτσωμένα πρώτα, και όσα ήρθαν από άλλες εφαρμογές
   const list = $('#m-recent');
-  $('#m-recent-head').classList.toggle('hidden', !items.length);
+  const later = inbox();
+  $('#m-inbox-files').innerHTML = later.length ? `<h3 class="m-day">ΑΠΟ ΑΛΛΕΣ ΕΦΑΡΜΟΓΕΣ</h3><div class="m-rcard">${later.map((x, i) => `<div class="m-rrow"><button class="m-rrow-main" data-iin="${i}">${fileIcon(x.name)}<span class="m-rrow-t"><b>${escapeXml(x.name)}</b><small><span>${escapeXml(x.from || 'Άλλη εφαρμογή')} · ${escapeXml(ago(x.t))}</span></small></span></button><button class="m-ib" data-ixx="${i}" aria-label="Αφαίρεση">${sv('close', 18)}</button></div>`).join('')}</div>` : '';
+  $('#m-inbox-files').querySelectorAll('[data-iin]').forEach(b => b.addEventListener('click', () => openInbox(later[+b.dataset.iin])));
+  $('#m-inbox-files').querySelectorAll('[data-ixx]').forEach(b => b.addEventListener('click', () => { setInbox(inbox().filter(x => x.path !== later[+b.dataset.ixx].path)); renderHome(); }));
   $('#m-tip').classList.toggle('hidden', items.length > 3);
-  list.innerHTML = items.length ? items.map((x, i) => {
-    const m = M[x.path] || {};
-    return `<div class="m-row" data-i="${i}">
-      <button class="m-row-main" data-open="${i}">${thumbHtml(m)}<span class="m-row-txt">
-        <span class="m-row-name">${p.includes(x.path) ? `<i class="m-pin" aria-label="Καρφιτσωμένο">${sv('pin', 14)}</i>` : ''}${escapeXml(x.name)}</span>
-        <span class="m-row-meta">${p.includes(x.path) ? 'Καρφιτσωμένο · ' : ''}${m.n ? `${m.n} σελ. · ` : ''}${relTime(x.t)}</span></span></button>
-      <button class="m-ib" data-more="${i}" aria-label="Επιλογές για ${escapeXml(x.name)}">${sv('more', 20)}</button></div>`;
-  }).join('')
-    : `<div class="m-empty">${sv('file', 36)}<p>Τα PDF που ανοίγεις θα εμφανίζονται εδώ.</p></div>`;
-  list.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openRecent(items[+b.dataset.open])));
-  list.querySelectorAll('[data-more]').forEach(b => b.addEventListener('click', async () => {
-    const it = items[+b.dataset.more];
-    const pinned = pins().includes(it.path);
-    const pick = await actionSheet(it.name, [
-      { icon: 'sign', label: 'Υπογραφή και αποστολή', run: async () => { startFlowWith('sign', it); } },
-      { icon: 'pin', label: pinned ? 'Ξεκαρφίτσωμα' : 'Καρφίτσωμα στην κορυφή', run: () => setPins(pinned ? pins().filter(x => x !== it.path) : [it.path, ...pins()]) },
-      { icon: 'share', label: 'Κοινοποίηση', run: async () => { try { const f = await IO.readPath(it.path); await shareFiles([{ name: f.name, bytes: f.data }]); } catch { toast('Το αρχείο δεν βρέθηκε', 'error'); } } },
-      { icon: 'trash', label: 'Αφαίρεση από τη λίστα', danger: true, run: () => { kv.setJSON('recent', A.recent().filter(x => x.path !== it.path)); setPins(pins().filter(x => x !== it.path)); } },
-    ]);
-    if (pick) { await pick.run(); renderHome(); }
-  }));
+  list.innerHTML = items.length ? recentGroups(items, { pinned: true }) : `<div class="m-rcard m-empty">${sv('file', 36)}<p>Τα αρχεία που ανοίγεις θα εμφανίζονται εδώ.</p></div>`;
+  bindRecent(list, items);
   if (homeTab === 'tools') renderTools($('#m-tools-home'), false);
 }
-// σενάριο με αρχείο που έχει ήδη επιλεγεί από τη λίστα
-async function startFlowWith(id, it) { startFlow(id, { skipPick: true }); await openRecent(it); }
-// αναζήτηση στην αρχική: αρχεία, σενάρια και εργαλεία
+// αναζήτηση στην αρχική: αρχεία, εργασίες και εργαλεία
 function homeSearch(q) {
   const res = $('#m-hres'), normal = $('#m-hnormal');
   const nq = norm(q.trim());
   if (!nq) { res.classList.add('hidden'); normal.classList.remove('hidden'); return; }
   res.classList.remove('hidden'); normal.classList.add('hidden');
   const files = recentItems().filter(x => norm(x.name).includes(nq)).slice(0, 6);
-  const scen = SCENARIOS.filter(x => norm(x.title + ' ' + x.sub).includes(nq));
+  const tasks = allTasks().filter(x => norm(x.name + ' ' + subOf(x)).includes(nq));
   const tools = [];
   for (const [, list] of allTools()) for (const t of list) if (norm(A.tr(t[0]) + ' ' + A.tr(t[3] || '')).includes(nq)) tools.push(t);
   const M = meta();
-  res.innerHTML = (scen.length ? `<h3 class="m-label">ΣΕΝΑΡΙΑ</h3><div class="m-list">${scen.map(x => `<button class="m-trow" data-scen="${x.id}"><span class="m-tic" style="--c:${x.color}">${sv(x.icon, 20)}</span><span><b>${x.title}</b><small>${x.sub}</small></span>${sv('chev', 18)}</button>`).join('')}</div>` : '')
-    + (files.length ? `<h3 class="m-label">ΑΡΧΕΙΑ</h3><div class="m-list">${files.map((x, i) => `<button class="m-trow" data-fi="${i}">${thumbHtml(M[x.path])}<span><b>${escapeXml(x.name)}</b><small>${escapeXml(relTime(x.t))}</small></span></button>`).join('')}</div>` : '')
-    + (tools.length ? `<h3 class="m-label">ΕΡΓΑΛΕΙΑ</h3><div class="m-list">${tools.slice(0, 10).map(t => toolRow(t, '#2DD4BF')).join('')}</div>` : '')
-    + (!scen.length && !files.length && !tools.length ? `<div class="m-empty"><p>Δεν βρέθηκε κάτι για «${escapeXml(q)}»</p></div>` : '');
-  res.querySelectorAll('[data-scen]').forEach(b => b.addEventListener('click', () => startFlow(b.dataset.scen)));
+  res.innerHTML = (tasks.length ? `<h3 class="m-label">ΕΡΓΑΣΙΕΣ</h3><div class="m-list">${tasks.map(x => `<button class="m-trow" data-task="${x.id}"><span class="m-tic" style="--c:${x.color}">${sv(x.icon in SV ? x.icon : 'play', 20)}</span><span><b>${escapeXml(x.name)}</b><small>${escapeXml(subOf(x))}</small></span>${sv('chev', 18)}</button>`).join('')}</div>` : '')
+    + (files.length ? `<h3 class="m-label">ΑΡΧΕΙΑ</h3><div class="m-list">${files.map((x, i) => `<button class="m-trow" data-fi="${i}">${fileIcon(x.name, M[x.path]?.th)}<span><b>${escapeXml(x.name)}</b><small>${escapeXml(relTime(x.t))}</small></span></button>`).join('')}</div>` : '')
+    + (tools.length ? `<h3 class="m-label">ΕΡΓΑΛΕΙΑ</h3><div class="m-list">${tools.slice(0, 10).map(t => toolRow(t, '#13786B')).join('')}</div>` : '')
+    + (!tasks.length && !files.length && !tools.length ? `<div class="m-empty"><p>Δεν βρέθηκε κάτι για «${escapeXml(q)}»</p></div>` : '');
+  res.querySelectorAll('[data-task]').forEach(b => b.addEventListener('click', () => startTask(b.dataset.task)));
   res.querySelectorAll('[data-fi]').forEach(b => b.addEventListener('click', () => openRecent(files[+b.dataset.fi])));
   res.querySelectorAll('[data-c]').forEach(b => b.addEventListener('click', () => pickTool(b.dataset.c, false)));
 }
@@ -288,10 +473,18 @@ async function openRecent(it) {
     if (!f) throw new Error();
     await A.openFiles([f]);
   } catch {
-    toast('Το αρχείο δεν βρέθηκε ή δεν επιτρέπεται πια η πρόσβαση. Άνοιξέ το ξανά από το «Άνοιγμα PDF».', 'error', 6000);
+    toast('Το αρχείο δεν βρέθηκε ή δεν επιτρέπεται πια η πρόσβαση. Άνοιξέ το ξανά από το «Άνοιγμα αρχείου».', 'error', 6000);
     kv.setJSON('recent', A.recent().filter(x => x.path !== it.path));
     renderHome();
   }
+}
+// άνοιγμα αρχείου (όλοι οι τύποι), από τις Λήψεις, ή μόνο Office
+const F_ALL = [{ name: 'PDF, Office και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'jpg', 'jpeg', 'png', 'webp'] }];
+async function openPicker(opts = {}) {
+  try {
+    const files = await IO.open({ filters: opts.filters || F_ALL, multi: false, initial: opts.initial });
+    if (files?.length) await A.openFiles(files);
+  } catch (e) { toast('Σφάλμα: ' + (e?.message || e), 'error'); }
 }
 
 // ---------- Εργαλεία ----------
@@ -301,6 +494,8 @@ const EXTRA = [['Εκτύπωση', 'Printer', 'print', ''], ['Κοινοποί�
 const shortCat = c => c.split(/[ &]/)[0];
 function allTools() {
   const cats = A.ALL_TOOLS.map(([cat, list]) => [cat, list.filter(t => !SKIP.has(t[2])).map(t => t[2] === 'scan-photos' ? ['Σάρωση με κάμερα', 'Scan', 'm-scan', ''] : t)]);
+  const conv = cats.find(c => c[0] === 'Μετατροπή');
+  if (conv) conv[1].unshift(['Office σε PDF', null, 'm-office', 'Word, Excel, PowerPoint']);
   cats.push(['Αρχείο', EXTRA]);
   return cats;
 }
@@ -315,8 +510,8 @@ const CAT_ORDER = ['Μετατροπή', 'Φόρμες & υπογραφές', '�
 const CAT_NAMES = { 'Επεξεργασία & οργάνωση': 'Οργάνωση και επεξεργασία', 'Αρχείο': 'Αποστολή' };
 const DEFAULT_TOP = ['tool:sign', 'compress', 'combine', 'export-word'];
 // εργαλεία που δουλεύουν χωρίς ανοιχτό έγγραφο
-const NODOC = new Set(['combine', 'images-to-pdf', 'm-scan', 'scan-photos', 'new-blank', 'compare']);
-const toolRow = (t, c) => `<button class="m-trow" data-c="${t[2]}"><span class="m-tic" style="--c:${c}">${t[1] ? A.ico(t[1], 20) : sv('share', 20)}</span><span><b>${escapeXml(A.tr(t[0]))}</b>${t[3] ? `<small>${escapeXml(A.tr(t[3]))}</small>` : ''}</span>${favTools().includes(t[2]) ? `<i class="m-fav">${sv('star', 12)}</i>` : ''}</button>`;
+const NODOC = new Set(['m-office', 'combine', 'images-to-pdf', 'm-scan', 'scan-photos', 'new-blank', 'compare']);
+const toolRow = (t, c) => `<button class="m-trow" data-c="${t[2]}"><span class="m-tic" style="--c:${c}">${t[1] ? A.ico(t[1], 20) : sv(QUICK_ICON[t[2]] || 'share', 20)}</span><span><b>${escapeXml(A.tr(t[0]))}</b>${t[3] ? `<small>${escapeXml(A.tr(t[3]))}</small>` : ''}</span>${favTools().includes(t[2]) ? `<i class="m-fav">${sv('star', 12)}</i>` : ''}</button>`;
 let toolChip = 'all';
 function renderTools(host, inDoc, onPicked) {
   if (!host) return;
@@ -355,7 +550,7 @@ function renderTools(host, inDoc, onPicked) {
   let html = '';
   if (!nq && toolChip === 'all') {
     const top = [...favTools(), ...recentTools(), ...DEFAULT_TOP].filter((k, i, a) => a.indexOf(k) === i).map(toolByCmd).filter(Boolean).slice(0, 4);
-    html += `<div class="m-tcat m-tcat-top"><h3 class="m-label">ΠΙΟ ΣΥΧΝΑ</h3><div class="m-top4">${top.map(t => `<button class="m-t4" data-c="${t[2]}"><span>${t[1] ? A.ico(t[1], 24) : sv('share', 24)}</span>${escapeXml(A.tr(t[0]))}</button>`).join('')}</div></div>`;
+    html += `<div class="m-tcat m-tcat-top"><h3 class="m-label">ΠΙΟ ΣΥΧΝΑ</h3><div class="m-top4">${top.map(t => `<button class="m-t4" data-c="${t[2]}"><span>${t[1] ? A.ico(t[1], 24) : sv(QUICK_ICON[t[2]] || 'share', 24)}</span>${escapeXml(A.tr(t[0]))}</button>`).join('')}</div></div>`;
   }
   for (const [cat, list] of cats) {
     if (toolChip !== 'all' && cat !== toolChip) continue;
@@ -383,6 +578,7 @@ function toolsSheet() {
 }
 async function runCmd(k) {
   if (k === 'm-share') return shareSheet();
+  if (k === 'm-office') return openPicker({ filters: [{ name: 'Office', extensions: ['docx', 'xlsx', 'pptx'] }] });
   if (k === 'm-scan' || k === 'scan-photos') return startScan(scanApi());
   if (k === 'print') return printDoc();
   if (k === 'bookmarks' || k === 'comments' || k === 'forms' || k === 'attachments') return openDrawer(k === 'bookmarks' ? 'outline' : k);
@@ -810,8 +1006,8 @@ function gestures() {
 function build() {
   const app = $('#app');
   // Αρχική
-  const scen = SCENARIOS.map(x => `<button class="m-scard" data-scen="${x.id}" style="--c:${x.color}"><span class="m-glow"></span><span class="m-sic">${sv(x.icon, 22)}</span><b>${x.title}</b><small>${x.sub}</small><span class="m-ssteps">${x.steps.join(' › ')}</span></button>`).join('');
-  const tabBtns = [['home', 'home', 'Αρχική'], ['files', 'folder', 'Αρχεία'], ['tools', 'grid', 'Εργαλεία']].map(([k, i, l]) => `<button data-tab="${k}" class="${k === 'home' ? 'on' : ''}"><span>${sv(i, 22)}</span>${l}</button>`).join('');
+  const tabBtns = [['home', 'home', 'Αρχική'], ['files', 'file', 'Αρχεία'], ['tools', 'tools', 'Εργαλεία']].map(([k, i, l]) => `<button data-tab="${k}" class="${k === 'home' ? 'on' : ''}"><span>${sv(i, 22)}</span>${l}</button>`).join('');
+  const maker = `<button class="m-maker-line" data-a="about">Papyros · δημιουργός <b>Babis-Marios Papadopoulos</b></button>`;
   app.appendChild(h(`<section id="m-home" class="m-home">
     <nav class="m-rail" aria-label="Ενότητες"><span class="m-logo">P</span>${tabBtns}<span class="grow"></span><button data-a="settings"><span>${sv('settings', 22)}</span>Ρυθμίσεις</button></nav>
     <div class="m-hmain">
@@ -819,37 +1015,53 @@ function build() {
         <button class="m-ib" data-a="settings" aria-label="Ρυθμίσεις">${sv('settings')}</button></header>
       <div class="m-scroll" data-tabpane="home">
         <div id="m-upd-banner" class="m-upd hidden"></div>
-        <div class="m-hello"><small id="m-greet"></small><h1>Τι θέλεις να κάνεις;</h1></div>
-        <label class="m-search m-hsearch">${sv('search', 18)}<input id="m-hq" placeholder="Ψάξε αρχείο ή εργασία" aria-label="Αναζήτηση αρχείου ή εργασίας"></label>
+        <div class="m-htop"><b class="m-tbrand">Papyros</b>
+          <label class="m-search m-hsearch">${sv('search', 20)}<input id="m-hq" placeholder="Αναζήτηση σε αρχεία και εργαλεία" aria-label="Αναζήτηση σε αρχεία, εργασίες και εργαλεία"></label></div>
         <div id="m-hres" class="hidden"></div>
         <div id="m-hnormal" class="m-hnormal">
-          <div class="m-two m-hacts"><button class="m-btn primary" data-a="open">${sv('folder', 20)}Άνοιγμα</button><button class="m-btn m-btn2" data-a="scan">${sv('scan', 20)}Σάρωση</button></div>
-          <div id="m-cont"></div>
-          <h3 class="m-label m-hl">ΕΤΟΙΜΑ ΣΕΝΑΡΙΑ</h3>
-          <div class="m-scen">${scen}</div>
-          <h3 class="m-label m-phone-only" id="m-rr-head">ΠΡΟΣΦΑΤΑ</h3>
-          <div class="m-rr m-phone-only" id="m-rr"></div>
+          <div id="m-hero" class="m-hero"><div id="m-inbox"></div><div id="m-cont"></div></div>
+          <div class="m-opens">
+            <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Άνοιγμα αρχείου</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>JPG</i></span></span></button>
+            <button class="m-side" data-a="scan">${sv('camera', 21)}Σάρωση</button>
+            <button class="m-side" data-a="downloads">${sv('download', 21)}Λήψεις</button>
+          </div>
+          <div class="m-sec"><h2>Εργαλεία</h2><button data-a="alltools">Όλα τα εργαλεία ›</button></div>
+          <div class="m-qtools" id="m-qtools"></div>
+          <div class="m-qnote"><span><i>${sv('star', 13)}</i>Τα 2 τελευταία τα διαλέγεις εσύ</span><button data-a="quick">${sv('edit', 14)}Αλλαγή</button></div>
+          <div class="m-sec"><h2>Έτοιμες εργασίες</h2><button data-a="alltasks">Όλες ›</button></div>
+          <div class="m-tasks" id="m-tasks"></div>
+          <button class="m-dash" data-a="newtask">${sv('plus', 18)}Φτιάξε δική σου εργασία</button>
+          <div class="m-phone-only"><div class="m-sec" id="m-rhead"><h2>Πρόσφατα</h2><button data-a="allfiles">Όλα ›</button></div><div id="m-rgroups"></div></div>
         </div>
         <div class="grow"></div>
-        <button class="m-maker-line" data-a="about">Papyros · δημιουργός <b>Babis-Marios Papadopoulos</b></button>
+        ${maker}
       </div>
       <div class="m-scroll hidden" data-tabpane="files">
         <h1 class="m-tabh">Αρχεία</h1>
-        <div class="m-two"><button class="m-btn primary" data-a="open">${sv('folder', 20)}Από το κινητό</button><button class="m-btn m-btn2" data-a="images">${sv('image', 20)}Εικόνες σε PDF</button></div>
-        <h3 class="m-label" id="m-recent-head">ΚΑΡΦΙΤΣΩΜΕΝΑ ΚΑΙ ΠΡΟΣΦΑΤΑ</h3>
-        <div class="m-list" id="m-recent"></div>
-        <div class="m-tip" id="m-tip">Συμβουλή: πάτα ένα PDF ή Word στο κινητό και διάλεξε «Άνοιγμα με → Papyros».</div>
+        <div class="m-opens m-opens-files">
+          <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Από το κινητό</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>JPG</i></span></span></button>
+          <button class="m-side" data-a="downloads">${sv('download', 21)}Λήψεις</button>
+          <button class="m-side" data-a="images">${sv('image', 21)}Εικόνες σε PDF</button>
+        </div>
+        <div id="m-inbox-files"></div>
+        <div id="m-recent"></div>
+        <div class="m-tip" id="m-tip">Συμβουλή: πάτα ένα PDF, Word, Excel ή PowerPoint στο κινητό και διάλεξε «Άνοιγμα με → Papyros». Από το Gmail: «Κοινοποίηση → Papyros».</div>
         <button class="m-maker-line" data-a="blank">${sv('plus', 16)} Νέο κενό PDF</button>
       </div>
       <div class="m-scroll hidden" data-tabpane="tools"><h1 class="m-tabh">Εργαλεία</h1><div id="m-tools-home"></div></div>
       <nav class="m-tabbar" aria-label="Ενότητες">${tabBtns}</nav>
     </div>
-    <aside class="m-haside"><h3 class="m-label">ΣΥΝΕΧΕΙΑ ΑΠΟ ΕΚΕΙ ΠΟΥ ΣΤΑΜΑΤΗΣΕΣ</h3><div id="m-aside-list" class="m-aside-list"></div>
-      <div class="grow"></div><button class="m-maker-line" data-a="about">Papyros · <b>Babis-Marios Papadopoulos</b></button></aside>
+    <aside class="m-haside"><div class="m-sec"><h2>Πρόσφατα</h2><button data-a="allfiles">Όλα ›</button></div><div id="m-aside-list" class="m-aside-list"></div>
+      <div class="grow"></div>${maker}</aside>
   </section>`));
   $('#m-hq').addEventListener('input', e => homeSearch(e.target.value));
   document.querySelectorAll('#m-home [data-tab]').forEach(b => b.addEventListener('click', () => setHomeTab(b.dataset.tab)));
-  document.querySelectorAll('#m-home [data-scen]').forEach(b => b.addEventListener('click', () => startFlow(b.dataset.scen)));
+  $('#m-home').addEventListener('click', e => {
+    const t = e.target.closest('[data-task]');
+    if (t && t.closest('#m-tasks')) { startTask(t.dataset.task); return; }
+    const q = e.target.closest('#m-qtools [data-c]');
+    if (q) pickTool(q.dataset.c, false);
+  });
   // πάνω μπάρα εγγράφου
   app.insertBefore(h(`<header id="m-top" class="m-bar m-top">
     <button class="m-ib" data-a="back" aria-label="Πίσω">${sv('back', 24)}</button>
@@ -874,7 +1086,8 @@ function build() {
   document.body.appendChild(h(`<section id="m-settings" class="m-settings hidden" aria-label="Ρυθμίσεις"></section>`));
 
   const act = {
-    settings: openSettings, about: () => aboutScreen(), open: () => A.cmd('open'), scan: () => startScan(scanApi()), images: () => A.cmd('images-to-pdf'),
+    settings: openSettings, about: () => aboutScreen(), open: () => openPicker(), downloads: () => openPicker({ initial: 'downloads' }),
+    alltools: () => setHomeTab('tools'), allfiles: () => setHomeTab('files'), quick: () => quickSheet(), alltasks: () => tasksSheet(), newtask: () => taskEditor(), scan: () => startScan(scanApi()), images: () => A.cmd('images-to-pdf'),
     combine: () => A.cmd('combine'), blank: () => A.cmd('new-blank'),
     back: () => onBack(), undo: () => A.cmd('undo'), redo: () => A.cmd('redo'), search: () => A.cmd('find'), save: () => A.save(false),
     menu: () => menuSheet(),
@@ -931,6 +1144,7 @@ function update() {
 
 export function initMobile(api) {
   A = api;
+  initFlows({ A, sv, h, kv, toast, busy, pushBack, sheet, actionSheet, relTime, meta, openRecent, openDrawer, closeDrawer, recentItems, fileIcon, markSigned, renderHome, startScan: (o) => startScan({ ...scanApi(), ...(o || {}) }) });
   document.body.classList.add('m');
   // στο κινητό: κλασική εμφάνιση, απλά εικονίδια (οι υπόλοιπες εμφανίσεις είναι για τα Windows)
   kv.set('look', 'classic');
@@ -952,6 +1166,7 @@ export function initMobile(api) {
   new MutationObserver(() => { if (!document.body.classList.contains('m-doc')) onDocClosedFlow(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   A.on(w => {
     if (w === 'pages' || w === 'doc' || w === 'dirty' || w === 'tool' || w === 'current') update();
+    if (w === 'dirty' && !A.S.dirty && A.S.filePath && hasPapyrosSign()) markSigned();
     if (w === 'current') rememberPos();
     if (w === 'lang') { renderHome(); }
   });
@@ -959,9 +1174,9 @@ export function initMobile(api) {
   if (document.body.classList.contains('m-doc')) onDocShown();
   setTimeout(() => welcome(false), 400);
   initUpdates({ A, sheet, pushBack, sv, h, kv, toast });
-  initFlows({ A, sv, h, kv, toast, busy, pushBack, sheet, actionSheet, relTime, meta, openRecent, openDrawer, closeDrawer, startScan: (o) => startScan({ ...scanApi(), ...(o || {}) }) });
+  window.addEventListener('papyros-inbox', () => { if (!document.body.classList.contains('m-doc')) { setHomeTab('home'); renderHome(); } });
   refreshDynamic();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshDynamic(); });
-  window.__mobile = { openSettings, shareSheet, menuSheet, toolsSheet, goToPage, openDrawer, closeDrawer, welcome, aboutScreen, startScan: () => startScan(scanApi()), startFlow, sendScreen, setHomeTab, renderHome };
+  window.__mobile = { openSettings, shareSheet, menuSheet, toolsSheet, goToPage, openDrawer, closeDrawer, welcome, aboutScreen, startScan: () => startScan(scanApi()), startFlow, startTask, taskEditor, sendScreen, setHomeTab, renderHome, quickSheet, tasksSheet };
   void Win; void fmtBytes;
 }

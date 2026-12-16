@@ -66,8 +66,8 @@ function ensureExt(name, filters) {
 }
 function typeOf(filters) {
   const ex = (filters || []).flatMap(f => f.extensions || []);
-  const pdf = ex.includes('pdf'), img = ex.some(e => ['png', 'jpg', 'jpeg', 'webp'].includes(e));
-  return pdf && img ? 'any' : img ? 'images' : 'pdf';
+  const pdf = ex.includes('pdf'), img = ex.some(e => ['png', 'jpg', 'jpeg', 'webp'].includes(e)), off = ex.some(e => ['docx', 'xlsx', 'pptx'].includes(e));
+  return off && !pdf && !img ? 'office' : (pdf && (img || off)) ? 'any' : img ? 'images' : 'pdf';
 }
 
 // browser (δοκιμή εκτός κινητού)
@@ -97,7 +97,7 @@ const web = {
 export const IO = {
   async open(opts = {}) {
     if (!native) return web.open(opts);
-    const { files } = await P.openDocument({ multiple: !!opts.multi, type: typeOf(opts.filters) });
+    const { files } = await P.openDocument({ multiple: !!opts.multi, type: typeOf(opts.filters), initial: opts.initial || '' });
     const out = [];
     for (const f of files || []) {
       rememberFile(f);
@@ -159,6 +159,15 @@ export async function printPdf(bytes, name) {
 }
 export function keepAwake(on) { if (native) P.keepAwake({ on: !!on }).catch(() => { }); }
 
+// ---------- Εισερχόμενα αρχεία (κάρτα «Νέο αρχείο» στην αρχική) ----------
+function addInbox(f) {
+  const list = kv.getJSON('mInbox', []).filter(x => x.path !== f.path);
+  list.unshift({ name: f.name, path: f.path, size: f.size || 0, from: f.from || '', t: Date.now() });
+  kv.setJSON('mInbox', list.slice(0, 10));
+  window.dispatchEvent(new Event('papyros-inbox'));
+}
+export async function readInbox(item) { return { name: item.name, path: null, data: await readCache(item.path) }; }
+
 // ---------- Παράθυρο / εφαρμογή ----------
 export const Win = {
   async init({ onFiles }) {
@@ -169,8 +178,13 @@ export const Win = {
         const { files } = await P.takePendingFiles();
         if (!files || !files.length) return;
         const out = [];
-        for (const f of files) { rememberFile(f); out.push({ name: f.name, path: null, data: await readCache(f.path) }); }
-        onFiles(out);
+        for (const f of files) {
+          rememberFile(f);
+          // «Κοινοποίηση προς Papyros»: δεν ανοίγει αμέσως· μπαίνει ως κάρτα «Νέο αρχείο» στην αρχική
+          if (f.via === 'share') { addInbox(f); continue; }
+          out.push({ name: f.name, path: null, data: await readCache(f.path) });
+        }
+        if (out.length) onFiles(out);
       } catch (e) { console.warn(e); }
     };
     P.addListener('filesOpened', () => take());
