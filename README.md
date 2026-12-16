@@ -2,17 +2,33 @@
 <p align="center"><b>Διάβασε, σχολίασε, υπόγραψε και μοιράσου τα PDF σου, στο κινητό και στο tablet.</b><br>
 Δωρεάν. Όλη η δουλειά γίνεται στη συσκευή σου: τα έγγραφα δεν ανεβαίνουν πουθενά.</p>
 
-<p align="center"><a href="../../releases"><b>⬇ Λήψη του APK</b></a> · Δοκιμαστική έκδοση 0.1.0 · Android 8.0 ή νεότερο</p>
+<p align="center"><a href="../../releases"><b>⬇ Λήψη του APK</b></a> · Δοκιμαστική έκδοση 0.5.0 · Android 8.0 ή νεότερο</p>
 
 ---
 
 ## Λειτουργίες
-- **Άνοιγμα:** PDF και έγγραφα Word (.docx) από το κινητό, το Drive ή το email, και «Άνοιγμα με → Papyros» από άλλες εφαρμογές
-- **Αρχική:** πρόσφατα αρχεία και καρφίτσωμα
+- **Άνοιγμα:** PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), σχέδια DXF και εικόνες, από το κινητό, τις Λήψεις, το Drive ή το email, και «Άνοιγμα με → Papyros» από άλλες εφαρμογές
+- **Αρχική:** «Νέο αρχείο από Gmail» για ό,τι στέλνεις στο Papyros, «Συνέχισε από εκεί που έμεινες», πρόσφατα ανά ημέρα με ετικέτες «Υπογεγραμμένο» και «Θέλει υπογραφή»
+- **Έτοιμες εργασίες:** Σάρωση και αποστολή, Υπογραφή και αποστολή, Μικρό PDF για email, Word σε PDF, Φωτογραφίες σε PDF, Με κωδικό και αποστολή, και δικές σου εργασίες με τα βήματα που θέλεις
+- **Σχέδια CAD (DXF):** εικόνα ή σάρωση σχεδίου σε DXF, PDF σε DXF σε πραγματική κλίμακα, άνοιγμα αρχείων DXF
+- **Αποστολή με email:** Προς, Θέμα και Μήνυμα συμπληρώνονται μέσα στην εφαρμογή, με επιλογή μικρότερου αρχείου
 - **Σχόλια:** επισήμανση, σχέδιο με το δάχτυλο, υπογραφή
 - **Εργαλεία:** οργάνωση σελίδων, συνένωση, μετατροπές, συμπίεση, κωδικός
 - **Κοινοποίηση:** όλο το PDF, μία σελίδα, επιλεγμένες σελίδες ή εικόνες
 - **Εμφάνιση:** θέμα όπως το κινητό, φωτεινό, σκοτεινό ή απόλυτο μαύρο, χρώμα σελίδας (λευκό, σέπια, νυχτερινό), συνεχής κύλιση ή σελίδα-σελίδα
+
+## Τι νέο έχει
+**0.5.0:** σχέδια CAD (DXF): Εικόνα σε DXF, PDF σε DXF, DXF σε PDF, στα Εργαλεία → Μετατροπή.
+**0.4.0:** νέα φωτεινή αρχική με πράσινο χρώμα, κάρτα «Νέο αρχείο από Gmail», Excel και PowerPoint σε PDF, έτοιμες και δικές σου εργασίες, πρόσφατα ανά ημέρα, νέα εμφάνιση για tablet.
+
+Όλες οι αλλαγές κάθε έκδοσης είναι στη σελίδα [Releases](../../releases).
+
+## Στιγμιότυπα
+| | | | |
+|---|---|---|---|
+| ![Αρχική](docs/screenshots/01-home.png) | ![Νέα εργασία](docs/screenshots/02-new-task.png) | ![Εικόνα σε DXF](docs/screenshots/03-image-to-dxf.png) | ![Αποστολή με email](docs/screenshots/04-send.png) |
+
+![Αρχική στο tablet](docs/screenshots/05-tablet-home.png)
 
 ## Εγκατάσταση
 1. Από τη σελίδα [Releases](../../releases), κατέβασε στο κινητό το `Papyros-Android-x.y.z.apk`.
@@ -36,7 +52,7 @@ bmpapad81@gmail.com. Για θέματα ασφαλείας δες το [SECURIT
 ---
 
 ### English
-**Papyros for Android** is a free PDF reader and editor for phones and tablets: open PDFs from your device, Drive or email (or *Open with → Papyros*), annotate, draw, sign, organize pages, merge, convert, compress, password-protect and share. Everything runs on your device; your documents are never uploaded. Download the APK from [Releases](../../releases) (Android 8.0 or newer). This is a beta. For the desktop version, see [Papyros for Windows](https://github.com/bmpapad81/papyros). Free to use, all rights reserved, © 2026 Babis-Marios Papadopoulos (bmousis), bmpapad81@gmail.com.
+**Papyros for Android** is a free PDF reader and editor for phones and tablets: open PDFs, Word, Excel, PowerPoint and DXF files from your device, Drive or email (or *Open with → Papyros*), annotate, draw, sign, organize pages, merge, convert, compress, password-protect and share; ready-made and custom tasks (e.g. sign and send by email); images and PDFs to CAD drawings (DXF). Latest beta: 0.5.0. Everything runs on your device; your documents are never uploaded. Download the APK from [Releases](../../releases) (Android 8.0 or newer). This is a beta. For the desktop version, see [Papyros for Windows](https://github.com/bmpapad81/papyros). Free to use, all rights reserved, © 2026 Babis-Marios Papadopoulos (bmousis), bmpapad81@gmail.com.
 
 <details><summary>Για προγραμματιστές</summary>
 
