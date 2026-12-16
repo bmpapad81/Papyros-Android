@@ -457,6 +457,9 @@ public class PapyrosPlugin extends Plugin {
             i.setType("image/*");
         } else if ("pdf".equals(type)) {
             i.setType("application/pdf");
+        } else if ("dxf".equals(type)) {
+            // τα DXF συχνά δεν έχουν σωστό τύπο (application/octet-stream): δείχνουμε όλα τα αρχεία
+            i.setType("*/*");
         } else if ("office".equals(type)) {
             i.setType("*/*");
             i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {
@@ -469,7 +472,8 @@ public class PapyrosPlugin extends Plugin {
             i.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/pdf", "image/*",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/msword",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.ms-excel",
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint" });
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/vnd.ms-powerpoint",
+                "image/vnd.dxf", "application/dxf", "application/x-dxf", "image/x-dxf" });
         }
         i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, call.getBoolean("multiple", false));
         // «Λήψεις»: η επιλογή αρχείων ανοίγει κατευθείαν στον φάκελο Λήψεις

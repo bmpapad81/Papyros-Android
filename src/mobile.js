@@ -242,7 +242,7 @@ const hasPapyrosSign = () => A.S.pages.some(p => (p.anns || []).some(a => a.type
 function markSigned(path = A.S.filePath) { if (path) setMeta(path, { signed: true, needSign: false }); }
 
 // εικονίδιο αρχείου με ετικέτα τύπου (PDF / DOCX / XLSX / PPTX / JPG)
-const KIND = { pdf: ['PDF', '#D32F2F'], docx: ['DOCX', '#2B579A'], doc: ['DOC', '#2B579A'], xlsx: ['XLSX', '#217346'], xls: ['XLS', '#217346'], pptx: ['PPTX', '#C43E1C'], ppt: ['PPT', '#C43E1C'], jpg: ['JPG', '#7B5BA6'], jpeg: ['JPG', '#7B5BA6'], png: ['PNG', '#7B5BA6'] };
+const KIND = { dxf: ['DXF', '#185FA5'], pdf: ['PDF', '#D32F2F'], docx: ['DOCX', '#2B579A'], doc: ['DOC', '#2B579A'], xlsx: ['XLSX', '#217346'], xls: ['XLS', '#217346'], pptx: ['PPTX', '#C43E1C'], ppt: ['PPT', '#C43E1C'], jpg: ['JPG', '#7B5BA6'], jpeg: ['JPG', '#7B5BA6'], png: ['PNG', '#7B5BA6'] };
 function fileIcon(name, th) {
   const ext = (name.match(/\.([a-z0-9]+)$/i)?.[1] || 'pdf').toLowerCase();
   const [l, c] = KIND[ext] || ['PDF', '#D32F2F'];
@@ -310,8 +310,8 @@ async function startTaskWith(id, it) {
 // ---------- Κάρτα «Νέο αρχείο από …» (αρχεία που μοιράστηκαν στο Papyros) ----------
 const inbox = () => kv.getJSON('mInbox', []);
 const setInbox = l => kv.setJSON('mInbox', l);
-const isOffice = n => /\.(docx|xlsx|pptx)$/i.test(n);
-const kindName = n => { const e = (n.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase(); return { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', pdf: 'PDF' }[e] || 'Εικόνα'; };
+const isOffice = n => /\.(docx|xlsx|pptx|dxf)$/i.test(n);
+const kindName = n => { const e = (n.match(/\.([a-z0-9]+)$/i)?.[1] || '').toLowerCase(); return { docx: 'Word', xlsx: 'Excel', pptx: 'PowerPoint', pdf: 'PDF', dxf: 'Σχέδιο DXF' }[e] || 'Εικόνα'; };
 function inboxCard() {
   const it = inbox().find(x => !x.later);
   if (!it) return '';
@@ -479,7 +479,7 @@ async function openRecent(it) {
   }
 }
 // άνοιγμα αρχείου (όλοι οι τύποι), από τις Λήψεις, ή μόνο Office
-const F_ALL = [{ name: 'PDF, Office και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'jpg', 'jpeg', 'png', 'webp'] }];
+const F_ALL = [{ name: 'PDF, Office, DXF και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'dxf', 'jpg', 'jpeg', 'png', 'webp'] }];
 async function openPicker(opts = {}) {
   try {
     const files = await IO.open({ filters: opts.filters || F_ALL, multi: false, initial: opts.initial });
@@ -510,8 +510,9 @@ const CAT_ORDER = ['Μετατροπή', 'Φόρμες & υπογραφές', '�
 const CAT_NAMES = { 'Επεξεργασία & οργάνωση': 'Οργάνωση και επεξεργασία', 'Αρχείο': 'Αποστολή' };
 const DEFAULT_TOP = ['tool:sign', 'compress', 'combine', 'export-word'];
 // εργαλεία που δουλεύουν χωρίς ανοιχτό έγγραφο
-const NODOC = new Set(['m-office', 'combine', 'images-to-pdf', 'm-scan', 'scan-photos', 'new-blank', 'compare']);
-const toolRow = (t, c) => `<button class="m-trow" data-c="${t[2]}"><span class="m-tic" style="--c:${c}">${t[1] ? A.ico(t[1], 20) : sv(QUICK_ICON[t[2]] || 'share', 20)}</span><span><b>${escapeXml(A.tr(t[0]))}</b>${t[3] ? `<small>${escapeXml(A.tr(t[3]))}</small>` : ''}</span>${favTools().includes(t[2]) ? `<i class="m-fav">${sv('star', 12)}</i>` : ''}</button>`;
+const NODOC = new Set(['m-office', 'image-to-dxf', 'dxf-to-pdf', 'combine', 'images-to-pdf', 'm-scan', 'scan-photos', 'new-blank', 'compare']);
+const NEWT = new Set(['image-to-dxf', 'pdf-to-dxf', 'dxf-to-pdf']);
+const toolRow = (t, c) => `<button class="m-trow" data-c="${t[2]}"><span class="m-tic" style="--c:${c}">${t[1] ? A.ico(t[1], 20) : sv(QUICK_ICON[t[2]] || 'share', 20)}</span><span><b>${escapeXml(A.tr(t[0]))}</b>${t[3] ? `<small>${escapeXml(A.tr(t[3]))}</small>` : ''}</span>${NEWT.has(t[2]) ? '<i class="m-new">ΝΕΟ</i>' : ''}${favTools().includes(t[2]) ? `<i class="m-fav">${sv('star', 12)}</i>` : ''}</button>`;
 let toolChip = 'all';
 function renderTools(host, inDoc, onPicked) {
   if (!host) return;
@@ -1021,7 +1022,7 @@ function build() {
         <div id="m-hnormal" class="m-hnormal">
           <div id="m-hero" class="m-hero"><div id="m-inbox"></div><div id="m-cont"></div></div>
           <div class="m-opens">
-            <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Άνοιγμα αρχείου</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>JPG</i></span></span></button>
+            <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Άνοιγμα αρχείου</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>DXF</i><i>JPG</i></span></span></button>
             <button class="m-side" data-a="scan">${sv('camera', 21)}Σάρωση</button>
             <button class="m-side" data-a="downloads">${sv('download', 21)}Λήψεις</button>
           </div>
@@ -1039,7 +1040,7 @@ function build() {
       <div class="m-scroll hidden" data-tabpane="files">
         <h1 class="m-tabh">Αρχεία</h1>
         <div class="m-opens m-opens-files">
-          <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Από το κινητό</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>JPG</i></span></span></button>
+          <button class="m-open" data-a="open">${sv('folder', 24)}<span class="m-open-t"><b>Από το κινητό</b><span class="m-tags"><i>PDF</i><i>WORD</i><i>EXCEL</i><i>PPT</i><i>DXF</i><i>JPG</i></span></span></button>
           <button class="m-side" data-a="downloads">${sv('download', 21)}Λήψεις</button>
           <button class="m-side" data-a="images">${sv('image', 21)}Εικόνες σε PDF</button>
         </div>
@@ -1144,6 +1145,7 @@ function update() {
 
 export function initMobile(api) {
   A = api;
+  window.__dxfEnv = { pushBack, share: (files, title) => shareFiles(files, title) };
   initFlows({ A, sv, h, kv, toast, busy, pushBack, sheet, actionSheet, relTime, meta, openRecent, openDrawer, closeDrawer, recentItems, fileIcon, markSigned, renderHome, startScan: (o) => startScan({ ...scanApi(), ...(o || {}) }) });
   document.body.classList.add('m');
   // στο κινητό: κλασική εμφάνιση, απλά εικονίδια (οι υπόλοιπες εμφανίσεις είναι για τα Windows)

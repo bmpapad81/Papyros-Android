@@ -54,7 +54,7 @@ const names = new Map();            // uri → όνομα αρχείου
 const writable = new Map();         // uri → αν επιτρέπεται εγγραφή στο ίδιο αρχείο
 export function rememberFile(f) { names.set(f.uri, f.name); writable.set(f.uri, !!f.writable); }
 export function canWrite(uri) { return writable.get(uri) === true; }
-const MIME = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain',
+const MIME = { dxf: 'image/vnd.dxf', pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', txt: 'text/plain',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip' };
@@ -67,7 +67,9 @@ function ensureExt(name, filters) {
 function typeOf(filters) {
   const ex = (filters || []).flatMap(f => f.extensions || []);
   const pdf = ex.includes('pdf'), img = ex.some(e => ['png', 'jpg', 'jpeg', 'webp'].includes(e)), off = ex.some(e => ['docx', 'xlsx', 'pptx'].includes(e));
-  return off && !pdf && !img ? 'office' : (pdf && (img || off)) ? 'any' : img ? 'images' : 'pdf';
+  const dxf = ex.includes('dxf');
+  if (dxf && !pdf && !img && !off) return 'dxf';
+  return off && !pdf && !img ? 'office' : (pdf && (img || off || dxf)) ? 'any' : img ? 'images' : 'pdf';
 }
 
 // browser (δοκιμή εκτός κινητού)

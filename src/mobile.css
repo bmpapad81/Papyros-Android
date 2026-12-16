@@ -704,3 +704,6 @@ html[data-theme="dark"] .m-chip-warn { background: #3B2B12; color: #F3B45B; }
   .m-ed-main { padding: 0 28px 24px; max-width: 640px; }
 }
 .m-qt-fav .m-qt-t { padding-right: 14px; }
+.m-new { margin-left: auto; font-style: normal; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 10px; background: #E3F5EC; color: #1D7A4A; }
+html[data-theme="dark"] .m-new { background: #183A2A; color: #6FD39C; }
+.m-trow .m-new + .m-fav { margin-left: 6px; }

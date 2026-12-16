@@ -30,6 +30,8 @@ import { exportExcel as _xl, exportPptx as _pp, ocrDialog as _ocr } from './conv
 import { gapRequest, pageBreakRequest } from './reflow.js';
 import { openOrganizer, organizerOpen } from './organize.js';
 import { scanDialog } from './scan.js';
+import { imageToDxf, pdfToDxf } from './dxf-ui.js';
+import { dxfToPdf, isDxfName, looksDxf } from './dxf.js';
 import { combineDialog, cropDialog, autoLinks, nupDialog, bookletDialog, detectFields, commentsSummary, layersDialog, readingColorsDialog, setReading } from './features.js';
 import { BUILTIN, systemFonts, loadSystemFonts, recentFonts, addRecentFont, cssFamily, fontLabel } from './fonts.js';
 
@@ -40,7 +42,7 @@ const baseName = n => (n || 'έγγραφο').replace(/\.[^.]+$/, '');
 
 // ---------- Είσοδος / Έξοδος αρχείων ----------
 const F_PDF = [{ name: 'PDF', extensions: ['pdf'] }];
-const F_OPEN = [{ name: 'PDF, Office και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', ...IMG_EXT] }, { name: 'PDF', extensions: ['pdf'] }, { name: 'Office', extensions: ['docx', 'xlsx', 'pptx'] }, { name: 'Εικόνες', extensions: IMG_EXT }];
+const F_OPEN = [{ name: 'PDF, Office, DXF και εικόνες', extensions: ['pdf', 'docx', 'xlsx', 'pptx', 'dxf', ...IMG_EXT] }, { name: 'PDF', extensions: ['pdf'] }, { name: 'Office', extensions: ['docx', 'xlsx', 'pptx'] }, { name: 'Σχέδια DXF', extensions: ['dxf'] }, { name: 'Εικόνες', extensions: IMG_EXT }];
 
 // ---------- Πρόσφατα ----------
 function recent() { return kv.getJSON('recent', []); }
@@ -125,6 +127,14 @@ async function sourcesFromFiles(files) {
     if (extOf(f.name) === 'pdf' || (!IMG_EXT.includes(extOf(f.name)) && looksPdf(f.data))) {
       try { out.push(await loadSource(f.data, f.name, askPassword)); }
       catch (e) { if (!e?.cancelled) toast(`Δεν ήταν δυνατό το άνοιγμα του «${f.name}»: ${e?.message || e}`, 'error', 6000); }
+    } else if (isDxfName(f.name) || (!IMG_EXT.includes(extOf(f.name)) && looksDxf(f.data))) {
+      // σχέδιο CAD (.dxf): μετατροπή σε PDF
+      try {
+        busy('Άνοιγμα του σχεδίου DXF…');
+        const r = await dxfToPdf(f.data, { title: baseName(f.name) });
+        out.push(await loadSource(r.bytes, baseName(f.name) + '.pdf'));
+        if (r.skipped) toast(`Το σχέδιο άνοιξε. ${r.skipped} στοιχεία (π.χ. 3D, εικόνες) δεν εμφανίζονται.`, 'info', 6000);
+      } catch (e) { toast(`Δεν ήταν δυνατό το άνοιγμα του «${f.name}»: ${e?.message || e}`, 'error', 6000); }
     } else if (isXlsxName(f.name) || isPptxName(f.name) || (!IMG_EXT.includes(extOf(f.name)) && ['xlsx', 'pptx'].includes(officeKind(f.data)))) {
       // Excel / PowerPoint: μετατροπή σε PDF
       const kind = isXlsxName(f.name) ? 'xlsx' : isPptxName(f.name) ? 'pptx' : officeKind(f.data);
@@ -145,7 +155,7 @@ async function sourcesFromFiles(files) {
     } else if (isDocName(f.name)) {
       toast(`Το «${f.name}» είναι παλιό αρχείο Word (.doc). Άνοιξέ το στο Word και αποθήκευσέ το ως .docx, και μετά άνοιξέ το εδώ.`, 'warn', 8000);
     } else if (!IMG_EXT.includes(extOf(f.name))) {
-      toast(`Το «${f.name}» δεν είναι PDF, αρχείο Office ή εικόνα.`, 'warn', 6000);
+      toast(`Το «${f.name}» δεν είναι PDF, αρχείο Office, σχέδιο DXF ή εικόνα.`, 'warn', 6000);
     }
   }
   if (imgs.length) {
@@ -171,7 +181,7 @@ async function openFiles(files, { replace = true } = {}) {
       S.filePath = single ? firstPdf.path : null;
       S.fileName = single ? firstPdf.name : (firstPdf ? baseName(firstPdf.name) + ' (συνένωση).pdf' : srcs[0].name);
       if (single) addRecent(firstPdf.path, firstPdf.name);
-      else if (files.length === 1 && files[0].path && /\.(docx|xlsx|pptx)$/i.test(files[0].name)) addRecent(files[0].path, files[0].name);   // Office: στα πρόσφατα με το δικό του όνομα
+      else if (files.length === 1 && files[0].path && /\.(docx|xlsx|pptx|dxf)$/i.test(files[0].name)) addRecent(files[0].path, files[0].name);   // Office: στα πρόσφατα με το δικό του όνομα
       const enc = srcs[0]?.encrypted ? srcs[0] : null;
       S.security = enc && enc.libOk && enc.password ? { userPassword: enc.password, ownerPassword: '', permissions: undefined } : null;
       if (enc && !enc.libOk) toast('Το αρχείο είναι κλειδωμένο με τρόπο που δεν υποστηρίζεται: κατά την αποθήκευση οι σελίδες του θα γίνουν εικόνες.', 'warn', 7000);
@@ -941,6 +951,7 @@ const MENUS = [
     ['Όλα τα εργαλεία…', 'all-tools'], null,
     ['Μείωση μεγέθους (συμπίεση)…', 'compress'], ['Σύγκριση με άλλο PDF…', 'compare'], ['Αναγνώριση κειμένου (OCR)…', 'ocr'], null,
     ['Εξαγωγή σε Word (.docx)…', 'export-word'], ['Εξαγωγή σε Excel (.xlsx)…', 'export-excel'], ['Εξαγωγή σε PowerPoint (.pptx)…', 'export-pptx'], ['Εξαγωγή σε εικόνες…', 'export-images'], ['Εξαγωγή κειμένου (.txt)…', 'export-text'], null,
+    ['Εικόνα σε DXF (σχέδιο CAD)…', 'image-to-dxf'], ['PDF σε DXF…', 'pdf-to-dxf'], ['DXF σε PDF (άνοιγμα σχεδίου)…', 'dxf-to-pdf'], null,
     ['Πολλές σελίδες ανά φύλλο…', 'nup'], ['Φυλλάδιο…', 'booklet'], null,
     ['Προετοιμασία φόρμας (πεδίο)', 'tool:field', 'F'], ['Αυτόματος εντοπισμός πεδίων', 'detect-fields'], null,
     ['Μέτρηση απόστασης', 'tool:measure', 'Y'], ['Μέτρηση περιμέτρου', 'tool:perimeter'], ['Μέτρηση εμβαδού', 'tool:area'], ['Σύνοψη σχολίων…', 'comments-summary'], null,
@@ -981,6 +992,9 @@ const ALL_TOOLS = [
   ['Μετατροπή', [
     ['Σάρωση από φωτογραφίες', 'Scan', 'scan-photos', 'Ίσιωμα & καθάρισμα σαν σαρωτής'],
     ['Εικόνες σε PDF', 'FileImage', 'images-to-pdf', 'JPG, PNG, WEBP…'],
+    ['Εικόνα σε DXF', 'Cad', 'image-to-dxf', 'Σχέδιο CAD από φωτογραφία ή σάρωση'],
+    ['PDF σε DXF', 'Cad', 'pdf-to-dxf', 'Γραμμές από PDF του AutoCAD'],
+    ['DXF σε PDF', 'Cad', 'dxf-to-pdf', 'Άνοιγμα σχεδίων CAD'],
     ['PDF σε Word', 'FileText', 'export-word', '.docx'],
     ['PDF σε Excel', 'Excel', 'export-excel', '.xlsx'],
     ['PDF σε PowerPoint', 'Slides', 'export-pptx', '.pptx'],
@@ -1169,6 +1183,16 @@ function thumbMenu({ x, y }) {
 }
 
 // ---------- Εντολές ----------
+// ό,τι χρειάζονται οι οθόνες DXF (στο κινητό προστίθενται «Πίσω» και κοινοποίηση)
+async function renderPageCanvas(page, px) {
+  const pr = proxyOf(page), v0 = pr.getViewport({ scale: 1 });
+  const vp = pr.getViewport({ scale: Math.min(6, px / Math.max(v0.width, v0.height)) });
+  const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+  const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  await pr.render({ canvasContext: g, viewport: vp }).promise;
+  return cv;
+}
+const dxfEnv = () => ({ IO, toast, busy, S, proxyOf, renderPage: renderPageCanvas, ...(window.__dxfEnv || {}) });
 async function cmd(c) {
   switch (c) {
     case 'open': { const f = await IO.open({ multi: true, filters: F_OPEN }); if (f?.length) await openFiles(f); break; }
@@ -1195,6 +1219,12 @@ async function cmd(c) {
     case 'view-single': setViewMode('scroll'); break;
     case 'settings': settingsDialog(applyTheme); break;
     case 'all-tools': allToolsDialog(); break;
+    case 'image-to-dxf': imageToDxf(dxfEnv()); break;
+    case 'pdf-to-dxf': {
+      if (!S.pages.length) { const f = await IO.open({ multi: false, filters: F_PDF }); if (!f?.length) break; await openFiles(f); if (!S.pages.length) break; }
+      pdfToDxf(dxfEnv()); break;
+    }
+    case 'dxf-to-pdf': { const f = await IO.open({ multi: false, filters: [{ name: 'Σχέδια DXF', extensions: ['dxf'] }] }); if (f?.length) await openFiles(f); break; }
     case 'duplicate': duplicatePages(uid); break;
     case 'organize': openOrganizer(organizerCtx()); break;
     case 'combine': combineDialog({ IO, openFiles, filters: F_OPEN }); break;
