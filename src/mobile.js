@@ -1031,6 +1031,37 @@ function pageScale(el) { const r = el.getBoundingClientRect(); return { r, k: (r
 // Έτσι κομμάτια με κενά που απλώνονται σε όλη τη σελίδα δεν χαλάνε την επισήμανση.
 const WS = /\s/;
 function median(a) { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }
+// Γεωμετρία ενός κομματιού κειμένου όπως τη βάζει το PDF.js (pdf.js 4.x, TextLayer):
+// θέση από τα ποσοστά left/top, ύψος γραμματοσειράς από το font-size (που το PDF.js έχει πολλαπλασιάσει με το
+// «ελάχιστο μέγεθος» που μέτρησε στη συσκευή) και πλάτος = scaleX × μέτρηση σε canvas, ακριβώς όπως υπολογίζει.
+let measureCtx = null, minFontSize = null;
+function pdfjsMinFontSize() {
+  if (minFontSize === null) {
+    const d = document.createElement('div');
+    d.style.cssText = 'opacity:0;line-height:1;font-size:1px;position:absolute';
+    d.textContent = 'X';
+    document.body.append(d);
+    minFontSize = d.getBoundingClientRect().height || 1;
+    d.remove();
+  }
+  return minFontSize;
+}
+function spanGeom(sp, text, W, H, sf) {
+  const st = sp.style;
+  const lm = /^(-?[\d.]+)%$/.exec(st.left), tm = /^(-?[\d.]+)%$/.exec(st.top);
+  const fm = /\*\s*([\d.]+)px\)\s*$/.exec(st.fontSize);
+  if (!lm || !tm || !fm || !(sf > 0) || !W || !H) return null;
+  const px = parseFloat(fm[1]) / pdfjsMinFontSize() * sf;     // ύψος γραμματοσειράς στη σελίδα
+  if (!(px > 0)) return null;
+  const km = /scaleX\(([-\d.e]+)\)/.exec(st.transform || '');
+  const kx = km ? parseFloat(km[1]) : 1;
+  measureCtx ||= document.createElement('canvas').getContext('2d');
+  measureCtx.font = `${px}px ${st.fontFamily || 'sans-serif'}`;
+  const xs = [0];
+  for (let i = 1; i <= text.length; i++) xs.push(measureCtx.measureText(text.slice(0, i)).width * kx);
+  if (!(xs[text.length] > 0)) return null;
+  return { left: W * parseFloat(lm[1]) / 100, top: H * parseFloat(tm[1]) / 100, h: px, xs };
+}
 function buildIndex(pageEl) {
   const tl = pageEl.querySelector('.textLayer');
   const { r: pr, k } = pageScale(pageEl);
@@ -1039,32 +1070,53 @@ function buildIndex(pageEl) {
   // χαρακτήρες ανά κομμάτι, με τη θέση του καθενός
   const spans = [];
   const seen = new Map();
+  // Θέσεις των γραμμάτων όπως τις υπολογίζει το PDF.js για τη ζωγραφισμένη σελίδα (μέτρηση σε canvas).
+  // Όχι από το αόρατο κείμενο: στο Android το «Μέγεθος γραμματοσειράς» του κινητού το μεγαλώνει ή το
+  // μικραίνει, ενώ η σελίδα μένει ίδια, οπότε η επιλογή «κολλούσε» πριν από τα τελευταία γράμματα.
+  const sf = parseFloat(getComputedStyle(pageEl).getPropertyValue('--scale-factor'));
+  const tw = tl ? tl.offsetWidth : 0, th = tl ? tl.offsetHeight : 0, ox = tl ? tl.offsetLeft : 0, oy = tl ? tl.offsetTop : 0;
   if (tl) for (const sp of tl.querySelectorAll('span')) {
     const node = sp.firstChild;
     if (!node || node.nodeType !== 3 || !node.data.trim()) continue;
-    const r = sp.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
-    const top = (r.top - pr.top) / k, bottom = (r.bottom - pr.top) / k, h = bottom - top;
-    if (bottom < 0 || top > H) continue;
+    const rot = /rotate\(/.test(sp.style.transform || '');
+    const geo = rot ? null : spanGeom(sp, node.data, tw, th, sf);
+    let top, bottom, h;
     const chars = [];
     let spaceBefore = false;
-    for (let i = 0; i < node.length; i++) {
-      const c = node.data[i];
-      if (WS.test(c)) { spaceBefore = true; continue; }
-      range.setStart(node, i); range.setEnd(node, i + 1);
-      const b = range.getBoundingClientRect();
-      if (!b.width && !b.height) continue;
-      const l = Math.max(0, (b.left - pr.left) / k), rt = Math.min(W, (b.right - pr.left) / k);
-      if (rt < 0 || l > W) { spaceBefore = true; continue; }
-      chars.push({ c, l, r: Math.max(l, rt), sb: spaceBefore && chars.length > 0 });
-      spaceBefore = false;
+    if (geo) {
+      top = oy + geo.top; bottom = top + geo.h; h = geo.h;
+      if (bottom < 0 || top > H) continue;
+      for (let i = 0; i < node.length; i++) {
+        const c = node.data[i];
+        if (WS.test(c)) { spaceBefore = true; continue; }
+        const l = Math.max(0, ox + geo.left + geo.xs[i]), rt = Math.min(W, ox + geo.left + geo.xs[i + 1]);
+        if (rt < 0 || l > W) { spaceBefore = true; continue; }
+        chars.push({ c, l, r: Math.max(l, rt), sb: spaceBefore && chars.length > 0 });
+        spaceBefore = false;
+      }
+    } else {
+      const r = sp.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      top = (r.top - pr.top) / k; bottom = (r.bottom - pr.top) / k; h = bottom - top;
+      if (bottom < 0 || top > H) continue;
+      for (let i = 0; i < node.length; i++) {
+        const c = node.data[i];
+        if (WS.test(c)) { spaceBefore = true; continue; }
+        range.setStart(node, i); range.setEnd(node, i + 1);
+        const b = range.getBoundingClientRect();
+        if (!b.width && !b.height) continue;
+        const l = Math.max(0, (b.left - pr.left) / k), rt = Math.min(W, (b.right - pr.left) / k);
+        if (rt < 0 || l > W) { spaceBefore = true; continue; }
+        chars.push({ c, l, r: Math.max(l, rt), sb: spaceBefore && chars.length > 0 });
+        spaceBefore = false;
+      }
     }
     if (!chars.length) continue;
     // ίδιο κείμενο ζωγραφισμένο δύο φορές στην ίδια θέση («ψεύτικα» έντονα): κρατιέται μία φορά
     const key = node.data.trim();
     const dup = (seen.get(key) || []).some(o => Math.abs(o.top - top) < h * 0.3 && Math.abs(o.l - chars[0].l) < h * 0.3);
     if (dup) continue;
-    const rec = { top, bottom, l: chars[0].l, chars, rot: /rotate\(/.test(sp.style.transform || '') };
+    const rec = { top, bottom, l: chars[0].l, chars, rot };
     seen.set(key, [...(seen.get(key) || []), rec]);
     spans.push(rec);
   }
