@@ -91,8 +91,14 @@ jobs:
             const fs = require("fs"), crypto = require("crypto");
             const apk = `Papyros-Android-${process.env.VERSION}.apk`;
             const bytes = fs.readFileSync(apk);
-            const notes = fs.readFileSync("android/RELEASE_NOTES.md", "utf8").split("\n")
-              .filter(l => l.startsWith("•")).map(l => l.slice(1).trim());
+            // Σημειώσεις έκδοσης: από το android/RELEASE_NOTES.md μόνο όταν η πρώτη του γραμμή έχει αυτή την έκδοση.
+            // Αλλιώς (μικρή ενημέρωση): «Μικρές διορθώσεις και βελτιώσεις λειτουργίας.», ποτέ κείμενο παλιάς έκδοσης.
+            const md = fs.readFileSync("android/RELEASE_NOTES.md", "utf8");
+            const own = md.split("\n")[0].includes(process.env.VERSION);
+            const notes = own ? md.split("\n").filter(l => l.startsWith("•")).map(l => l.slice(1).trim())
+                              : ["Μικρές διορθώσεις και βελτιώσεις λειτουργίας."];
+            fs.writeFileSync("RELEASE_BODY.md", own ? md
+              : `Papyros για Android ${process.env.VERSION} · δοκιμαστική έκδοση\n\n• ${notes[0]}\n\nΔημιουργός: Babis-Marios Papadopoulos\n`);
             const u = { versionName: process.env.VERSION, versionCode: +process.env.CODE, apk, size: bytes.length,
               sha256: crypto.createHash("sha256").update(bytes).digest("hex"), notes };
             fs.writeFileSync("update.json", JSON.stringify(u, null, 2));
@@ -114,7 +120,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Papyros για Android ${{ env.VERSION }} (δοκιμαστική)
           prerelease: true
-          body_path: android/RELEASE_NOTES.md
+          body_path: RELEASE_BODY.md
           files: |
             Papyros-Android-*.apk
             Papyros-Android-*.apk.sha256

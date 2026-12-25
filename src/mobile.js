@@ -1021,93 +1021,193 @@ const WORDCH = /[\p{L}\p{N}_]/u;
 let TS = null;   // { el: σελίδα, idx: ευρετήριο, a, b: πρώτος και τελευταίος χαρακτήρας, text, dirty }
 
 function pageScale(el) { const r = el.getBoundingClientRect(); return { r, k: (r.width / (el.offsetWidth || r.width)) || 1 }; }
-// Ευρετήριο χαρακτήρων μιας σελίδας σε σειρά ανάγνωσης (θέσεις σε pixel της σελίδας)
+// Ευρετήριο χαρακτήρων μιας σελίδας σε σειρά ανάγνωσης.
+// 1. Τα κομμάτια κειμένου μπαίνουν σε γραμμές (ίδιο ύψος) και κάθε γραμμή σπάει σε «τμήματα» όπου υπάρχει
+//    μεγάλο κενό (άλλο κελί πίνακα, άλλη στήλη).
+// 2. Τα τμήματα μπαίνουν σε σειρά με τη μέθοδο XY-cut: η σελίδα κόβεται αναδρομικά στο μεγαλύτερο κενό,
+//    οριζόντιο (παράγραφοι, γραμμές) ή κάθετο (στήλες, κελιά). Έτσι ένα κελί ή μια στήλη διαβάζεται ολόκληρη
+//    πριν από την επόμενη, όπως τη βλέπεις.
+// Τα κενά (space) δεν έχουν θέση στο ευρετήριο: μπαίνουν στο κείμενο από τις αποστάσεις ανάμεσα στις λέξεις.
+// Έτσι κομμάτια με κενά που απλώνονται σε όλη τη σελίδα δεν χαλάνε την επισήμανση.
+const WS = /\s/;
+function median(a) { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[b.length >> 1]; }
 function buildIndex(pageEl) {
   const tl = pageEl.querySelector('.textLayer');
   const { r: pr, k } = pageScale(pageEl);
+  const W = pageEl.offsetWidth, H = pageEl.offsetHeight;
+  const range = document.createRange();
+  // χαρακτήρες ανά κομμάτι, με τη θέση του καθενός
   const spans = [];
+  const seen = new Map();
   if (tl) for (const sp of tl.querySelectorAll('span')) {
     const node = sp.firstChild;
-    if (!node || node.nodeType !== 3 || !node.data.length) continue;
+    if (!node || node.nodeType !== 3 || !node.data.trim()) continue;
     const r = sp.getBoundingClientRect();
     if (!r.width || !r.height) continue;
-    spans.push({ node, top: (r.top - pr.top) / k, bottom: (r.bottom - pr.top) / k, left: (r.left - pr.left) / k });
+    const top = (r.top - pr.top) / k, bottom = (r.bottom - pr.top) / k, h = bottom - top;
+    if (bottom < 0 || top > H) continue;
+    const chars = [];
+    let spaceBefore = false;
+    for (let i = 0; i < node.length; i++) {
+      const c = node.data[i];
+      if (WS.test(c)) { spaceBefore = true; continue; }
+      range.setStart(node, i); range.setEnd(node, i + 1);
+      const b = range.getBoundingClientRect();
+      if (!b.width && !b.height) continue;
+      const l = Math.max(0, (b.left - pr.left) / k), rt = Math.min(W, (b.right - pr.left) / k);
+      if (rt < 0 || l > W) { spaceBefore = true; continue; }
+      chars.push({ c, l, r: Math.max(l, rt), sb: spaceBefore && chars.length > 0 });
+      spaceBefore = false;
+    }
+    if (!chars.length) continue;
+    // ίδιο κείμενο ζωγραφισμένο δύο φορές στην ίδια θέση («ψεύτικα» έντονα): κρατιέται μία φορά
+    const key = node.data.trim();
+    const dup = (seen.get(key) || []).some(o => Math.abs(o.top - top) < h * 0.3 && Math.abs(o.l - chars[0].l) < h * 0.3);
+    if (dup) continue;
+    const rec = { top, bottom, l: chars[0].l, chars, rot: /rotate\(/.test(sp.style.transform || '') };
+    seen.set(key, [...(seen.get(key) || []), rec]);
+    spans.push(rec);
   }
   // γραμμές: κομμάτια που επικαλύπτονται κάθετα πάνω από το μισό του ύψους τους
   spans.sort((x, y) => (x.top + x.bottom) - (y.top + y.bottom));
   const lines = [];
+  // (κάθε γραμμή συγκρίνεται με το πρώτο της κομμάτι, ώστε να μη «φουσκώνει»· το περιστραμμένο κείμενο,
+  //  π.χ. κάθετες επικεφαλίδες σε πίνακες, μένει μόνο του και δεν ενώνει διπλανές γραμμές)
   for (const sp of spans) {
     const h = sp.bottom - sp.top;
     let line = null;
-    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
+    if (!sp.rot) for (let i = lines.length - 1; i >= 0 && i >= lines.length - 8; i--) {
       const L = lines[i];
-      const ov = Math.min(L.bottom, sp.bottom) - Math.max(L.top, sp.top);
-      if (ov > 0.5 * Math.min(h, L.bottom - L.top)) { line = L; break; }
+      if (L.rot) continue;
+      const ov = Math.min(L.rb, sp.bottom) - Math.max(L.rt, sp.top);
+      if (ov > 0.5 * Math.min(h, L.rb - L.rt)) { line = L; break; }
     }
-    if (!line) { line = { top: sp.top, bottom: sp.bottom, spans: [] }; lines.push(line); }
+    if (!line) { line = { top: sp.top, bottom: sp.bottom, rt: sp.top, rb: sp.bottom, rot: sp.rot, spans: [] }; lines.push(line); }
     line.spans.push(sp);
     line.top = Math.min(line.top, sp.top); line.bottom = Math.max(line.bottom, sp.bottom);
   }
-  lines.sort((x, y) => (x.top + x.bottom) - (y.top + y.bottom));
-  const ch = [];
-  const range = document.createRange();
+  // τμήματα: η γραμμή σπάει όπου το κενό ανάμεσα σε δύο γράμματα είναι μεγαλύτερο από ~1,2 ύψη γραμμής
+  const segs = [];
   lines.forEach((L, li) => {
-    L.spans.sort((x, y) => x.left - y.left);
-    L.from = ch.length;
-    for (const sp of L.spans) {
-      for (let i = 0; i < sp.node.length; i++) {
-        range.setStart(sp.node, i); range.setEnd(sp.node, i + 1);
-        const r = range.getBoundingClientRect();
-        let l, rt;
-        if (!r.width && !r.height) { const p = ch[ch.length - 1]; l = rt = p && p.line === li ? p.r : sp.left; }
-        else { l = (r.left - pr.left) / k; rt = (r.right - pr.left) / k; }
-        ch.push({ c: sp.node.data[i], l, r: rt, t: L.top, b: L.bottom, line: li, sp });
+    const h = L.bottom - L.top;
+    const chars = [];
+    for (const sp of L.spans) for (let j = 0; j < sp.chars.length; j++) chars.push({ ...sp.chars[j], sp, sb: sp.chars[j].sb });
+    if (!L.rot) chars.sort((x, y) => x.l - y.l);
+    let seg = null;
+    for (const c of chars) {
+      const prev = seg && seg.chars[seg.chars.length - 1];
+      if (!seg || (!L.rot && c.l - prev.r > 1.2 * h)) {
+        seg = { line: li, top: L.top, bottom: L.bottom, left: c.l, right: c.r, chars: [] };
+        segs.push(seg);
       }
+      seg.chars.push(c);
+      seg.right = Math.max(seg.right, c.r);
     }
-    L.to = ch.length - 1;
-    L.left = Math.min(...ch.slice(L.from).map(c => c.l)); L.right = Math.max(...ch.slice(L.from).map(c => c.r));
   });
-  return { ch, lines };
+  // σειρά ανάγνωσης (XY-cut)
+  const med = median(segs.map(sg => sg.bottom - sg.top)) || 10;
+  const order = [];
+  const gapsOf = (items, lo, hi) => {
+    const iv = items.map(it => [it[lo], it[hi]]).sort((x, y) => x[0] - y[0]);
+    const out = [];
+    let end = iv[0][1];
+    for (let i = 1; i < iv.length; i++) {
+      if (iv[i][0] > end) out.push({ s: end, e: iv[i][0], at: (end + iv[i][0]) / 2, size: iv[i][0] - end });
+      end = Math.max(end, iv[i][1]);
+    }
+    return out;
+  };
+  const colGaps = items => gapsOf(items, 'left', 'right').filter(g => g.size >= 0.9 * med);
+  const common = (A, B) => {
+    const out = [];
+    for (const g of A) for (const h of B) { const s = Math.max(g.s, h.s), e = Math.min(g.e, h.e); if (e - s >= 0.9 * med) out.push({ s, e }); }
+    return out;
+  };
+  const byPos = (x, y) => (x.top + x.bottom) - (y.top + y.bottom) || x.left - y.left;
+  const cut = (items, depth) => {
+    if (items.length <= 1 || depth > 80) { order.push(...items.sort(byPos)); return; }
+    // στήλες: κάθετο κενό που διασχίζει όλη την περιοχή → πρώτα όλη η αριστερή πλευρά, μετά η δεξιά
+    const gx = colGaps(items);
+    if (gx.length) {
+      const g = gx.reduce((m, x) => (x.size > m.size ? x : m));
+      cut(items.filter(it => (it.left + it.right) / 2 < g.at), depth + 1);
+      cut(items.filter(it => (it.left + it.right) / 2 >= g.at), depth + 1);
+      return;
+    }
+    // ζώνες από πάνω προς τα κάτω
+    const ys = gapsOf(items, 'top', 'bottom').filter(g => g.size > 0.5).map(g => g.at);
+    if (!ys.length) { order.push(...items.sort(byPos)); return; }
+    const bands = Array.from({ length: ys.length + 1 }, () => []);
+    for (const it of items) { const c = (it.top + it.bottom) / 2; let i = 0; while (i < ys.length && c >= ys[i]) i++; bands[i].push(it); }
+    // διαδοχικές ζώνες με κοινό κάθετο κενό (γραμμές του ίδιου πίνακα, στήλες) ενώνονται: διαβάζονται κελί κελί
+    const groups = [];
+    let cur = null;
+    for (const band of bands) {
+      if (!band.length) continue;
+      const g = colGaps(band);
+      if (cur && g.length && cur.g.length) {
+        const cg = common(cur.g, g);
+        if (cg.length) { cur.items.push(...band); cur.g = cg; continue; }
+      }
+      cur = { items: [...band], g };
+      groups.push(cur);
+    }
+    for (const gr of groups) cut(gr.items, depth + 1);
+  };
+  if (segs.length) cut(segs, 0);
+  // επίπεδη λίστα χαρακτήρων
+  const ch = [];
+  order.forEach((sg, si) => {
+    sg.from = ch.length;
+    for (const c of sg.chars) ch.push({ c: c.c, l: c.l, r: c.r, t: sg.top, b: sg.bottom, seg: si, line: sg.line, sp: c.sp, sb: c.sb });
+    sg.to = ch.length - 1;
+  });
+  return { ch, segs: order };
 }
 function textOf(idx, a, b) {
   let out = '';
   for (let i = a; i <= b; i++) {
     const c = idx.ch[i], p = idx.ch[i - 1];
     if (i > a) {
-      if (c.line !== p.line) out += '\n';
-      else if (c.sp !== p.sp && c.l - p.r > 0.2 * (c.b - c.t) && !/\s/.test(p.c) && !/\s/.test(c.c)) out += ' ';
+      if (c.seg !== p.seg) out += c.line === p.line && c.l > p.r ? ' ' : '\n';
+      else if (c.sb || c.l - p.r > 0.2 * (c.b - c.t)) out += ' ';
     }
     out += c.c;
   }
-  return out.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
+  return out.trim();
 }
-function lineAt(idx, y) {
-  let best = -1, bd = Infinity;
-  idx.lines.forEach((L, i) => { const d = y < L.top ? L.top - y : y > L.bottom ? y - L.bottom : 0; if (d < bd) { bd = d; best = i; } });
-  return { li: best, d: bd };
+// απόσταση σημείου από ορθογώνιο (η κάθετη μετράει περισσότερο: διαλέγει πρώτα γραμμή)
+function segDist(sg, x, y) {
+  const dx = x < sg.left ? sg.left - x : x > sg.right ? x - sg.right : 0;
+  const dy = y < sg.top ? sg.top - y : y > sg.bottom ? y - sg.bottom : 0;
+  return { dx, dy, d: dx * dx + 4 * dy * dy };
+}
+function nearestSeg(idx, x, y) {
+  let best = -1, bd = Infinity, bx = 0, byy = 0;
+  idx.segs.forEach((sg, i) => { const { dx, dy, d } = segDist(sg, x, y); if (d < bd) { bd = d; best = i; bx = dx; byy = dy; } });
+  return { si: best, dx: bx, dy: byy };
 }
 // ο χαρακτήρας κάτω από το δάχτυλο (ή κοντά του, έως ~14 px)
 function charAt(idx, x, y) {
-  const { li, d } = lineAt(idx, y);
-  if (li < 0 || d > 14) return -1;
-  const L = idx.lines[li];
-  if (x < L.left - 14 || x > L.right + 14) return -1;
-  let best = L.from, bd = Infinity;
-  for (let i = L.from; i <= L.to; i++) { const c = idx.ch[i]; const dx = x < c.l ? c.l - x : x > c.r ? x - c.r : 0; if (dx < bd) { bd = dx; best = i; } }
+  const { si, dx, dy } = nearestSeg(idx, x, y);
+  if (si < 0 || dx > 14 || dy > 14) return -1;
+  const sg = idx.segs[si];
+  let best = sg.from, bd = Infinity;
+  for (let i = sg.from; i <= sg.to; i++) { const c = idx.ch[i]; const d = x < c.l ? c.l - x : x > c.r ? x - c.r : 0; if (d < bd) { bd = d; best = i; } }
   return best;
 }
-// θέση ανάμεσα σε χαρακτήρες (0…N) για τις λαβές
+// θέση ανάμεσα σε χαρακτήρες (0…N) για τις λαβές: στο πιο κοντινό τμήμα κειμένου
 function caretAt(idx, x, y) {
-  const { li } = lineAt(idx, y);
-  if (li < 0) return -1;
-  const L = idx.lines[li];
-  for (let i = L.from; i <= L.to; i++) { const c = idx.ch[i]; if ((c.l + c.r) / 2 > x) return i; }
-  return L.to + 1;
+  const { si } = nearestSeg(idx, x, y);
+  if (si < 0) return -1;
+  const sg = idx.segs[si];
+  for (let i = sg.from; i <= sg.to; i++) { const c = idx.ch[i]; if ((c.l + c.r) / 2 > x) return i; }
+  return sg.to + 1;
 }
 function wordAt(idx, i) {
   const ch = idx.ch;
   if (!WORDCH.test(ch[i].c)) return [i, i];
-  const joined = (p, q) => p.line === q.line && WORDCH.test(p.c) && WORDCH.test(q.c) && q.l - p.r < 0.25 * (q.b - q.t);
+  const joined = (p, q) => p.seg === q.seg && !q.sb && WORDCH.test(p.c) && WORDCH.test(q.c) && q.l - p.r < 0.2 * (q.b - q.t);
   let a = i, b = i;
   while (a > 0 && joined(ch[a - 1], ch[a])) a--;
   while (b < ch.length - 1 && joined(ch[b], ch[b + 1])) b++;
@@ -1174,10 +1274,10 @@ function paintSel() {
   if (!ch.length) { syncSelBar(); return; }
   let html = '';
   for (let i = TS.a; i <= TS.b;) {
-    const li = ch[i].line;
+    const si = ch[i].seg;
     let l = ch[i].r, r = ch[i].l;
     const t = ch[i].t, bt = ch[i].b;
-    for (; i <= TS.b && ch[i].line === li; i++) { l = Math.min(l, ch[i].l); r = Math.max(r, ch[i].r); }
+    for (; i <= TS.b && ch[i].seg === si; i++) { l = Math.min(l, ch[i].l); r = Math.max(r, ch[i].r); }
     html += `<i style="left:${l.toFixed(1)}px;top:${t.toFixed(1)}px;width:${Math.max(3, r - l).toFixed(1)}px;height:${(bt - t).toFixed(1)}px"></i>`;
   }
   layer.querySelector('.m-selr').innerHTML = html;

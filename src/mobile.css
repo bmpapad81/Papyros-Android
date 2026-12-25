@@ -716,9 +716,9 @@ body.m[data-mtool="textsel"] .viewer { -webkit-touch-callout: none; }
 .m-selhl.hidden { display: none; }
 .m-selr i { position: absolute; background: rgba(45, 212, 191, .38); border-radius: 2px; mix-blend-mode: multiply; }
 .m-hdl { position: absolute; width: 44px; height: 44px; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
-.m-hdl::after { content: ""; position: absolute; top: 0; width: 22px; height: 22px; background: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.m-hdl::after { content: ""; position: absolute; top: 0; width: 18px; height: 18px; opacity: .92; background: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
 .m-hdl-s { margin-left: -38px; }
-.m-hdl-s::after { left: 16px; border-radius: 50% 0 50% 50%; }
+.m-hdl-s::after { left: 20px; border-radius: 50% 0 50% 50%; }
 .m-hdl-e { margin-left: -6px; }
 .m-hdl-e::after { left: 6px; border-radius: 0 50% 50% 50%; }
 .m-hdl.drag::after { transform: scale(1.12); }
