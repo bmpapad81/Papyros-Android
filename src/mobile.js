@@ -123,6 +123,7 @@ async function onBack() {
   if (document.getElementById('dd-menu')) { document.body.click(); return; }
   if (document.querySelector('.busy')) return;
   if (backStack.length) { backStack.pop()(); return; }
+  if (A.S.tool === 'textsel') { endTextSel(); return; }
   if (!$('#searchbar').classList.contains('hidden')) { $('#search-close').click(); return; }
   if (document.body.classList.contains('m-mode')) { A.setTool('select'); return; }
   if (document.body.classList.contains('m-doc')) { await closeDocument(); return; }
@@ -496,6 +497,8 @@ function allTools() {
   const cats = A.ALL_TOOLS.map(([cat, list]) => [cat, list.filter(t => !SKIP.has(t[2])).map(t => t[2] === 'scan-photos' ? ['Σάρωση με κάμερα', 'Scan', 'm-scan', ''] : t)]);
   const conv = cats.find(c => c[0] === 'Μετατροπή');
   if (conv) conv[1].unshift(['Office σε PDF', null, 'm-office', 'Word, Excel, PowerPoint']);
+  const view = cats.find(c => c[0] === 'Προβολή & ανάγνωση') || cats[0];
+  view[1].unshift(['Επιλογή και αντιγραφή κειμένου', 'TextCursor', 'm-textsel', 'Ή κράτα πατημένο το δάχτυλο στο κείμενο']);
   cats.push(['Αρχείο', EXTRA]);
   return cats;
 }
@@ -582,6 +585,7 @@ async function runCmd(k) {
   if (k === 'm-office') return openPicker({ filters: [{ name: 'Office', extensions: ['docx', 'xlsx', 'pptx'] }] });
   if (k === 'm-scan' || k === 'scan-photos') return startScan(scanApi());
   if (k === 'print') return printDoc();
+  if (k === 'm-textsel') return startTextSel();
   if (k === 'bookmarks' || k === 'comments' || k === 'forms' || k === 'attachments') return openDrawer(k === 'bookmarks' ? 'outline' : k);
   if (k.startsWith('tool:')) return A.setTool(k.slice(5));
   return A.cmd(k);
@@ -682,6 +686,7 @@ function menuSheet() {
         <button class="m-arow" data-a="outline">${sv('list')}<span>Περιεχόμενα και σελιδοδείκτες</span>${sv('chev', 18)}</button>
         <button class="m-arow" data-a="comments">${sv('comment')}<span>Σχόλια στο έγγραφο</span>${cc ? `<em>${cc}</em>` : ''}${sv('chev', 18)}</button>
         <button class="m-arow" data-a="forms">${sv('form')}<span>Πεδία φόρμας</span>${sv('chev', 18)}</button>
+        <button class="m-arow" data-a="textsel">${sv('copy')}<span>Επιλογή και αντιγραφή κειμένου</span>${sv('chev', 18)}</button>
       </div>
       <h3 class="m-label">ΠΡΟΒΟΛΗ</h3>
       <div class="m-alist m-lines">
@@ -716,6 +721,7 @@ function menuSheet() {
           else if (a === 'print') printDoc();
           else if (a === 'close') closeDocument();
           else if (a === 'settings') openSettings();
+          else if (a === 'textsel') startTextSel();
         }, 170);
       }));
     },
@@ -1003,6 +1009,151 @@ function gestures() {
   });
 }
 
+// ---------- Επιλογή κειμένου και αντιγραφή (μόνο Android) ----------
+// Κράτα πατημένο το δάχτυλο πάνω σε κείμενο του PDF: επιλέγεται η λέξη και κάτω εμφανίζεται η μπάρα
+// «Αντιγραφή · Όλη η σελίδα · Αναζήτηση · Τέλος». Η επιλογή μεγαλώνει με τις λαβές του Android.
+// Αυτό ισχύει για PDF με πραγματικό κείμενο· σε σαρωμένες σελίδες (εικόνες) δεν υπάρχει κείμενο για επιλογή.
+const WORDCH = /[\p{L}\p{N}_]/u;
+function textSpanAt(x, y) {
+  const page = document.elementsFromPoint(x, y).map(el => el.closest?.('#viewer .page')).find(Boolean);
+  if (!page) return null;
+  let best = null, bd = Infinity;
+  for (const sp of page.querySelectorAll('.textLayer span')) {
+    const node = sp.firstChild;
+    if (!node || node.nodeType !== 3 || !node.data.trim()) continue;
+    const r = sp.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+    const d = dx * dx + 4 * dy * dy;
+    if (d < bd) { bd = d; best = sp; }
+  }
+  return best && bd <= 196 ? best : null;   // έως ~14 px από το κείμενο
+}
+function charIndexAt(node, x, y) {
+  const r = document.createRange();
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < node.length; i++) {
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const b = r.getBoundingClientRect();
+    if (!b.width && !b.height) continue;
+    const d = ((b.left + b.right) / 2 - x) ** 2 + 4 * ((b.top + b.bottom) / 2 - y) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+function selectWordAt(x, y) {
+  const sp = textSpanAt(x, y);
+  if (!sp) return false;
+  const node = sp.firstChild, s = node.data;
+  const i = charIndexAt(node, x, y);
+  let a = i, b = i + 1;
+  if (WORDCH.test(s[i])) {
+    while (a > 0 && WORDCH.test(s[a - 1])) a--;
+    while (b < s.length && WORDCH.test(s[b])) b++;
+  }
+  const r = document.createRange();
+  r.setStart(node, a); r.setEnd(node, b);
+  const sel = getSelection();
+  sel.removeAllRanges(); sel.addRange(r);
+  return true;
+}
+const selText = () => String(getSelection() || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+async function startTextSel(at) {
+  if (!A.S.pages.length) return;
+  await A.setTool('textsel');
+  document.body.dataset.mtool = 'textsel';
+  if (at && selectWordAt(at.x, at.y)) { if (navigator.vibrate) navigator.vibrate(15); }
+  else if (!at) toast('Κράτα πατημένο το δάχτυλο πάνω στο κείμενο που θέλεις');
+  syncSelBar();
+}
+function endTextSel() {
+  getSelection()?.removeAllRanges();
+  if (A.S.tool === 'textsel') A.setTool('select');
+}
+async function copyText(t) {
+  if (!t) { toast('Δεν έχει επιλεγεί κείμενο'); return false; }
+  let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch { }
+  if (!ok) {
+    // εφεδρικά: αντιγραφή μέσω κρυφού πεδίου (η επιλογή στο PDF ξαναμπαίνει μετά)
+    const keep = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    try { ok = document.execCommand('copy'); } catch { }
+    ta.remove();
+    if (keep) { getSelection().removeAllRanges(); getSelection().addRange(keep); }
+  }
+  toast(ok ? 'Αντιγράφηκε στο πρόχειρο' : 'Δεν έγινε η αντιγραφή', ok ? undefined : 'error');
+  return ok;
+}
+function selectPageText() {
+  const tl = document.querySelector(`#viewer .page[data-index="${A.S.current}"] .textLayer`);
+  if (!tl || !tl.textContent.trim()) { toast('Η σελίδα δεν έχει κείμενο για επιλογή (ίσως είναι σαρωμένη εικόνα)'); return; }
+  const r = document.createRange();
+  r.selectNodeContents(tl);
+  getSelection().removeAllRanges(); getSelection().addRange(r);
+  syncSelBar();
+}
+function searchSelected() {
+  const t = selText().split('\n')[0].slice(0, 120);
+  if (!t) { toast('Δεν έχει επιλεγεί κείμενο'); return; }
+  endTextSel();
+  const inp = $('#search-input');
+  inp.value = t;
+  A.cmd('find');
+  inp.dispatchEvent(new Event('input'));
+}
+function syncSelBar() {
+  const bar = $('#m-tsel');
+  if (!bar || A.S.tool !== 'textsel') return;
+  const t = selText();
+  const info = $('#m-tsel-t');
+  if (!t) info.textContent = 'Κράτα πατημένο το δάχτυλο πάνω στο κείμενο';
+  else {
+    const words = t.split(/\s+/).filter(Boolean).length;
+    info.textContent = words === 1 ? `«${t.slice(0, 40)}»` : `${words} λέξεις επιλεγμένες`;
+  }
+  bar.querySelectorAll('[data-ts="copy"], [data-ts="find"]').forEach(b => { b.disabled = !t; });
+}
+function textSelection() {
+  const v = $('#viewer');
+  let lp = null;
+  const cancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
+  // παρατεταμένο πάτημα σε κείμενο (εργαλείο «Επιλογή» ή «Χέρι») → επιλογή της λέξης
+  v.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || !e.isPrimary) return;
+    if (A.S.tool !== 'select' && A.S.tool !== 'hand') return;
+    cancel();
+    const x = e.clientX, y = e.clientY;
+    lp = {
+      x, y, t: setTimeout(() => {
+        lp = null;
+        if (A.S.sel) return;                 // κρατάς ένα σχόλιο ή στοιχείο: εκείνο μετακινείται
+        if (!textSpanAt(x, y)) return;
+        setTouchGesture(true); setTouchGesture(false);   // σταματά το πλαίσιο επιλογής που είχε ξεκινήσει
+        startTextSel({ x, y });
+      }, 480),
+    };
+  }, true);
+  v.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancel(); }, true);
+  v.addEventListener('pointerup', cancel, true);
+  v.addEventListener('pointercancel', cancel, true);
+  v.addEventListener('scroll', cancel, { passive: true });
+  v.addEventListener('touchstart', e => { if (e.touches.length > 1) cancel(); }, { passive: true });
+  document.addEventListener('selectionchange', () => syncSelBar());
+  $('#m-tsel').addEventListener('click', e => {
+    const b = e.target.closest('[data-ts]');
+    if (!b) return;
+    const k = b.dataset.ts;
+    if (k === 'copy') copyText(selText());
+    else if (k === 'page') selectPageText();
+    else if (k === 'find') searchSelected();
+    else if (k === 'done') endTextSel();
+  });
+}
+
 // ---------- Κατασκευή ----------
 function build() {
   const app = $('#app');
@@ -1081,6 +1232,15 @@ function build() {
     <button data-a="edit">${sv('edit', 24)}<span>Επεξεργασία</span></button>
     <button data-a="tools">${sv('grid', 24)}<span>Εργαλεία</span></button>
   </nav>`));
+  app.appendChild(h(`<nav id="m-tsel" class="m-tsel" aria-label="Επιλογή κειμένου">
+    <div class="m-tsel-t" id="m-tsel-t" aria-live="polite"></div>
+    <div class="m-tsel-b">
+      <button data-ts="copy">${sv('copy', 22)}<span>Αντιγραφή</span></button>
+      <button data-ts="page">${sv('pages', 22)}<span>Όλη η σελίδα</span></button>
+      <button data-ts="find">${sv('search', 22)}<span>Αναζήτηση</span></button>
+      <button data-ts="done">${sv('check', 22)}<span>Τέλος</span></button>
+    </div>
+  </nav>`));
   $('.main').appendChild(h(`<button id="m-pill" class="m-pill" aria-label="Πήγαινε σε σελίδα"></button>`));
   $('#m-pill').addEventListener('click', () => goToPage());
   document.body.appendChild(h(`<div id="m-scrim" class="m-scrim"></div>`));
@@ -1141,6 +1301,8 @@ function update() {
   if (!doc) { closeDrawer(); renderHome(); }
   renderFlowBar();
   syncAwake();
+  if (S.tool !== 'textsel') getSelection()?.removeAllRanges?.();
+  syncSelBar();
 }
 
 export function initMobile(api) {
@@ -1161,6 +1323,7 @@ export function initMobile(api) {
   build();
   wrapModebar();
   gestures();
+  textSelection();
   onBackButton(() => onBack());
   // παρακολούθηση οθόνης (αρχική ↔ έγγραφο)
   new MutationObserver(() => { update(); if (document.body.classList.contains('m-doc')) onDocShown(); else resumeKey = null; })

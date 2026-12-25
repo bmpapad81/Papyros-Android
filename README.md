@@ -2,7 +2,7 @@
 <p align="center"><b>Διάβασε, σχολίασε, υπόγραψε και μοιράσου τα PDF σου, στο κινητό και στο tablet.</b><br>
 Δωρεάν. Όλη η δουλειά γίνεται στη συσκευή σου: τα έγγραφα δεν ανεβαίνουν πουθενά.</p>
 
-<p align="center"><a href="../../releases"><b>⬇ Λήψη του APK</b></a> · Δοκιμαστική έκδοση 0.5.0 · Android 8.0 ή νεότερο</p>
+<p align="center"><a href="../../releases"><b>⬇ Λήψη του APK</b></a> · Δοκιμαστική έκδοση 0.5.1 · Android 8.0 ή νεότερο</p>
 
 ---
 
@@ -18,6 +18,8 @@
 - **Εμφάνιση:** θέμα όπως το κινητό, φωτεινό, σκοτεινό ή απόλυτο μαύρο, χρώμα σελίδας (λευκό, σέπια, νυχτερινό), συνεχής κύλιση ή σελίδα-σελίδα
 
 ## Τι νέο έχει
+**0.5.1:** επιλογή και αντιγραφή κειμένου: κράτα πατημένο το δάχτυλο σε μια λέξη του PDF και από κάτω διάλεξε Αντιγραφή, Όλη η σελίδα ή Αναζήτηση (και από Μενού ⋮ ή Εργαλεία → Προβολή).
+
 **0.5.0:** σχέδια CAD (DXF): Εικόνα σε DXF, PDF σε DXF, DXF σε PDF, στα Εργαλεία → Μετατροπή.
 **0.4.0:** νέα φωτεινή αρχική με πράσινο χρώμα, κάρτα «Νέο αρχείο από Gmail», Excel και PowerPoint σε PDF, έτοιμες και δικές σου εργασίες, πρόσφατα ανά ημέρα, νέα εμφάνιση για tablet.
 
@@ -52,7 +54,7 @@ bmpapad81@gmail.com. Για θέματα ασφαλείας δες το [SECURIT
 ---
 
 ### English
-**Papyros for Android** is a free PDF reader and editor for phones and tablets: open PDFs, Word, Excel, PowerPoint and DXF files from your device, Drive or email (or *Open with → Papyros*), annotate, draw, sign, organize pages, merge, convert, compress, password-protect and share; ready-made and custom tasks (e.g. sign and send by email); images and PDFs to CAD drawings (DXF). Latest beta: 0.5.0. Everything runs on your device; your documents are never uploaded. Download the APK from [Releases](../../releases) (Android 8.0 or newer). This is a beta. For the desktop version, see [Papyros for Windows](https://github.com/bmpapad81/papyros). Free to use, all rights reserved, © 2026 Babis-Marios Papadopoulos (bmousis), bmpapad81@gmail.com.
+**Papyros for Android** is a free PDF reader and editor for phones and tablets: open PDFs, Word, Excel, PowerPoint and DXF files from your device, Drive or email (or *Open with → Papyros*), annotate, draw, sign, organize pages, merge, convert, compress, password-protect and share; ready-made and custom tasks (e.g. sign and send by email); images and PDFs to CAD drawings (DXF). Latest beta: 0.5.1 (long-press text to select and copy). Everything runs on your device; your documents are never uploaded. Download the APK from [Releases](../../releases) (Android 8.0 or newer). This is a beta. For the desktop version, see [Papyros for Windows](https://github.com/bmpapad81/papyros). Free to use, all rights reserved, © 2026 Babis-Marios Papadopoulos (bmousis), bmpapad81@gmail.com.
 
 <details><summary>Για προγραμματιστές</summary>
 
