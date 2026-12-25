@@ -709,10 +709,19 @@ html[data-theme="dark"] .m-new { background: #183A2A; color: #6FD39C; }
 .m-trow .m-new + .m-fav { margin-left: 6px; }
 
 /* ---------- Επιλογή κειμένου και αντιγραφή ---------- */
-body.m[data-mtool="textsel"] .textLayer { pointer-events: auto; touch-action: pan-x pan-y; }
-body.m[data-mtool="textsel"] .textLayer, body.m[data-mtool="textsel"] .textLayer span { user-select: text; -webkit-user-select: text; -webkit-touch-callout: default; }
-body.m[data-mtool="textsel"] .page .overlay { pointer-events: none; }
-body.m .textLayer ::selection { background: rgba(45, 212, 191, .38); }
+/* η επιλογή είναι δική μας (σε σειρά ανάγνωσης): καμία επιλογή ή αναδυόμενο μενού του Android πάνω στη σελίδα */
+body.m[data-mtool="textsel"] .page .overlay, body.m[data-mtool="textsel"] .textLayer { pointer-events: none; }
+body.m[data-mtool="textsel"] .viewer { -webkit-touch-callout: none; }
+.m-selhl { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.m-selhl.hidden { display: none; }
+.m-selr i { position: absolute; background: rgba(45, 212, 191, .38); border-radius: 2px; mix-blend-mode: multiply; }
+.m-hdl { position: absolute; width: 44px; height: 44px; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.m-hdl::after { content: ""; position: absolute; top: 0; width: 22px; height: 22px; background: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.m-hdl-s { margin-left: -38px; }
+.m-hdl-s::after { left: 16px; border-radius: 50% 0 50% 50%; }
+.m-hdl-e { margin-left: -6px; }
+.m-hdl-e::after { left: 6px; border-radius: 0 50% 50% 50%; }
+.m-hdl.drag::after { transform: scale(1.12); }
 .m-tsel { display: none; flex-direction: column; gap: 2px; background: var(--panel); border-top: 1px solid var(--line); padding: 6px 6px 6px; flex-shrink: 0; }
 body.m #m-tsel { order: 4; }
 body.m-doc[data-mtool="textsel"] .m-tsel { display: flex; }
@@ -723,5 +732,3 @@ body.m-doc[data-mtool="textsel"] .m-nav { display: none; }
 .m-tsel-b button .sv { color: var(--accent); }
 .m-tsel-b button[data-ts="copy"]:not(:disabled) { background: var(--accent-soft); font-weight: 600; }
 .m-tsel-b button:disabled { opacity: .4; }
-body.m .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; -webkit-user-select: none; }
-body.m .textLayer.selecting .endOfContent { top: 0; }

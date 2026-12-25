@@ -1010,65 +1010,233 @@ function gestures() {
 }
 
 // ---------- Επιλογή κειμένου και αντιγραφή (μόνο Android) ----------
-// Κράτα πατημένο το δάχτυλο πάνω σε κείμενο του PDF: επιλέγεται η λέξη και κάτω εμφανίζεται η μπάρα
-// «Αντιγραφή · Όλη η σελίδα · Αναζήτηση · Τέλος». Η επιλογή μεγαλώνει με τις λαβές του Android.
-// Αυτό ισχύει για PDF με πραγματικό κείμενο· σε σαρωμένες σελίδες (εικόνες) δεν υπάρχει κείμενο για επιλογή.
+// Κράτα πατημένο το δάχτυλο σε μια λέξη: επιλέγεται, εμφανίζονται δύο λαβές για να μεγαλώσει ή να μικρύνει
+// και κάτω η μπάρα «Αντιγραφή · Όλη η σελίδα · Αναζήτηση · Τέλος».
+// Η επιλογή είναι δική μας και ακολουθεί τη θέση των γραμμάτων στη σελίδα: γραμμή γραμμή, από πάνω προς τα
+// κάτω και από αριστερά προς τα δεξιά. Η επιλογή του Android ακολουθούσε τη σειρά με την οποία είναι
+// αποθηκευμένο το κείμενο μέσα στο PDF. Σε πολλά έντυπα (λογαριασμοί, έντυπα πληρωμής) αυτή η σειρά είναι
+// άλλη, και η επιλογή έπιανε κομμάτια από άλλες γραμμές.
+// Σε σαρωμένες σελίδες (εικόνες) δεν υπάρχει κείμενο για επιλογή.
 const WORDCH = /[\p{L}\p{N}_]/u;
-function textSpanAt(x, y) {
-  const page = document.elementsFromPoint(x, y).map(el => el.closest?.('#viewer .page')).find(Boolean);
-  if (!page) return null;
-  let best = null, bd = Infinity;
-  for (const sp of page.querySelectorAll('.textLayer span')) {
+let TS = null;   // { el: σελίδα, idx: ευρετήριο, a, b: πρώτος και τελευταίος χαρακτήρας, text, dirty }
+
+function pageScale(el) { const r = el.getBoundingClientRect(); return { r, k: (r.width / (el.offsetWidth || r.width)) || 1 }; }
+// Ευρετήριο χαρακτήρων μιας σελίδας σε σειρά ανάγνωσης (θέσεις σε pixel της σελίδας)
+function buildIndex(pageEl) {
+  const tl = pageEl.querySelector('.textLayer');
+  const { r: pr, k } = pageScale(pageEl);
+  const spans = [];
+  if (tl) for (const sp of tl.querySelectorAll('span')) {
     const node = sp.firstChild;
-    if (!node || node.nodeType !== 3 || !node.data.trim()) continue;
+    if (!node || node.nodeType !== 3 || !node.data.length) continue;
     const r = sp.getBoundingClientRect();
     if (!r.width || !r.height) continue;
-    const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
-    const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-    const d = dx * dx + 4 * dy * dy;
-    if (d < bd) { bd = d; best = sp; }
+    spans.push({ node, top: (r.top - pr.top) / k, bottom: (r.bottom - pr.top) / k, left: (r.left - pr.left) / k });
   }
-  return best && bd <= 196 ? best : null;   // έως ~14 px από το κείμενο
+  // γραμμές: κομμάτια που επικαλύπτονται κάθετα πάνω από το μισό του ύψους τους
+  spans.sort((x, y) => (x.top + x.bottom) - (y.top + y.bottom));
+  const lines = [];
+  for (const sp of spans) {
+    const h = sp.bottom - sp.top;
+    let line = null;
+    for (let i = lines.length - 1; i >= 0 && i >= lines.length - 6; i--) {
+      const L = lines[i];
+      const ov = Math.min(L.bottom, sp.bottom) - Math.max(L.top, sp.top);
+      if (ov > 0.5 * Math.min(h, L.bottom - L.top)) { line = L; break; }
+    }
+    if (!line) { line = { top: sp.top, bottom: sp.bottom, spans: [] }; lines.push(line); }
+    line.spans.push(sp);
+    line.top = Math.min(line.top, sp.top); line.bottom = Math.max(line.bottom, sp.bottom);
+  }
+  lines.sort((x, y) => (x.top + x.bottom) - (y.top + y.bottom));
+  const ch = [];
+  const range = document.createRange();
+  lines.forEach((L, li) => {
+    L.spans.sort((x, y) => x.left - y.left);
+    L.from = ch.length;
+    for (const sp of L.spans) {
+      for (let i = 0; i < sp.node.length; i++) {
+        range.setStart(sp.node, i); range.setEnd(sp.node, i + 1);
+        const r = range.getBoundingClientRect();
+        let l, rt;
+        if (!r.width && !r.height) { const p = ch[ch.length - 1]; l = rt = p && p.line === li ? p.r : sp.left; }
+        else { l = (r.left - pr.left) / k; rt = (r.right - pr.left) / k; }
+        ch.push({ c: sp.node.data[i], l, r: rt, t: L.top, b: L.bottom, line: li, sp });
+      }
+    }
+    L.to = ch.length - 1;
+    L.left = Math.min(...ch.slice(L.from).map(c => c.l)); L.right = Math.max(...ch.slice(L.from).map(c => c.r));
+  });
+  return { ch, lines };
 }
-function charIndexAt(node, x, y) {
-  const r = document.createRange();
-  let best = 0, bd = Infinity;
-  for (let i = 0; i < node.length; i++) {
-    r.setStart(node, i); r.setEnd(node, i + 1);
-    const b = r.getBoundingClientRect();
-    if (!b.width && !b.height) continue;
-    const d = ((b.left + b.right) / 2 - x) ** 2 + 4 * ((b.top + b.bottom) / 2 - y) ** 2;
-    if (d < bd) { bd = d; best = i; }
+function textOf(idx, a, b) {
+  let out = '';
+  for (let i = a; i <= b; i++) {
+    const c = idx.ch[i], p = idx.ch[i - 1];
+    if (i > a) {
+      if (c.line !== p.line) out += '\n';
+      else if (c.sp !== p.sp && c.l - p.r > 0.2 * (c.b - c.t) && !/\s/.test(p.c) && !/\s/.test(c.c)) out += ' ';
+    }
+    out += c.c;
   }
+  return out.replace(/[ \t]+\n/g, '\n').replace(/\n[ \t]+/g, '\n').trim();
+}
+function lineAt(idx, y) {
+  let best = -1, bd = Infinity;
+  idx.lines.forEach((L, i) => { const d = y < L.top ? L.top - y : y > L.bottom ? y - L.bottom : 0; if (d < bd) { bd = d; best = i; } });
+  return { li: best, d: bd };
+}
+// ο χαρακτήρας κάτω από το δάχτυλο (ή κοντά του, έως ~14 px)
+function charAt(idx, x, y) {
+  const { li, d } = lineAt(idx, y);
+  if (li < 0 || d > 14) return -1;
+  const L = idx.lines[li];
+  if (x < L.left - 14 || x > L.right + 14) return -1;
+  let best = L.from, bd = Infinity;
+  for (let i = L.from; i <= L.to; i++) { const c = idx.ch[i]; const dx = x < c.l ? c.l - x : x > c.r ? x - c.r : 0; if (dx < bd) { bd = dx; best = i; } }
   return best;
 }
-function selectWordAt(x, y) {
-  const sp = textSpanAt(x, y);
-  if (!sp) return false;
-  const node = sp.firstChild, s = node.data;
-  const i = charIndexAt(node, x, y);
-  let a = i, b = i + 1;
-  if (WORDCH.test(s[i])) {
-    while (a > 0 && WORDCH.test(s[a - 1])) a--;
-    while (b < s.length && WORDCH.test(s[b])) b++;
-  }
-  const r = document.createRange();
-  r.setStart(node, a); r.setEnd(node, b);
-  const sel = getSelection();
-  sel.removeAllRanges(); sel.addRange(r);
-  return true;
+// θέση ανάμεσα σε χαρακτήρες (0…N) για τις λαβές
+function caretAt(idx, x, y) {
+  const { li } = lineAt(idx, y);
+  if (li < 0) return -1;
+  const L = idx.lines[li];
+  for (let i = L.from; i <= L.to; i++) { const c = idx.ch[i]; if ((c.l + c.r) / 2 > x) return i; }
+  return L.to + 1;
 }
-const selText = () => String(getSelection() || '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-async function startTextSel(at) {
+function wordAt(idx, i) {
+  const ch = idx.ch;
+  if (!WORDCH.test(ch[i].c)) return [i, i];
+  const joined = (p, q) => p.line === q.line && WORDCH.test(p.c) && WORDCH.test(q.c) && q.l - p.r < 0.25 * (q.b - q.t);
+  let a = i, b = i;
+  while (a > 0 && joined(ch[a - 1], ch[a])) a--;
+  while (b < ch.length - 1 && joined(ch[b], ch[b + 1])) b++;
+  return [a, b];
+}
+function textHit(x, y) {
+  const el = document.elementsFromPoint(x, y).map(e => e.closest?.('#viewer .page')).find(Boolean);
+  if (!el) return null;
+  const idx = buildIndex(el);
+  if (!idx.ch.length) return null;
+  const { r, k } = pageScale(el);
+  const i = charAt(idx, (x - r.left) / k, (y - r.top) / k);
+  return i < 0 ? null : { el, idx, i };
+}
+let selObs = null;
+function watchSelPage() {
+  selObs?.forEach(o => o.disconnect()); selObs = null;
+  if (!TS) return;
+  const mark = () => { if (TS) { TS.dirty = true; requestAnimationFrame(paintSel); } };
+  const ro = new ResizeObserver(mark); ro.observe(TS.el);
+  const mo = new MutationObserver(mark);
+  const tl = TS.el.querySelector('.textLayer'); if (tl) mo.observe(tl, { childList: true });
+  selObs = [ro, mo];
+}
+function setSel(el, idx, a, b) {
+  const changed = !TS || TS.el !== el;
+  TS = { el, pid: A.S.pages[+el.dataset.index]?.id, idx, a: Math.min(a, b), b: Math.max(a, b), text: '', dirty: false };
+  if (changed) { document.querySelectorAll('#viewer .m-selhl').forEach(x => x.remove()); watchSelPage(); }
+  paintSel();
+}
+function clearSel() {
+  document.querySelectorAll('#viewer .m-selhl').forEach(x => x.remove());
+  selObs?.forEach(o => o.disconnect()); selObs = null;
+  TS = null;
+  syncSelBar();
+}
+// στη μεγέθυνση ή περιστροφή η σελίδα φτιάχνεται από την αρχή: η επιλογή πάει στη νέα της θέση
+function reattachSel() {
+  if (!TS || TS.el.isConnected) return;
+  const i = A.S.pages.findIndex(p => p.id === TS.pid);
+  const el = i >= 0 ? document.querySelector(`#viewer .page[data-index="${i}"]`) : null;
+  if (!el) { clearSel(); return; }
+  TS.el = el; TS.dirty = true;
+  watchSelPage();
+  paintSel();
+}
+function paintSel() {
+  if (!TS) return;
+  if (!TS.el.isConnected) { reattachSel(); return; }
+  if (TS.dirty) {
+    TS.dirty = false;
+    const idx = buildIndex(TS.el);
+    if (idx.ch.length) { TS.idx = idx; TS.a = Math.min(TS.a, idx.ch.length - 1); TS.b = Math.min(TS.b, idx.ch.length - 1); }
+    else TS.idx = idx;   // η σελίδα βγήκε από την οθόνη: το επιλεγμένο κείμενο κρατιέται για αντιγραφή
+  }
+  let layer = TS.el.querySelector(':scope > .m-selhl');
+  if (!layer) {
+    layer = h(`<div class="m-selhl"><div class="m-selr"></div><b class="m-hdl m-hdl-s" data-h="s" aria-label="Αρχή επιλογής"></b><b class="m-hdl m-hdl-e" data-h="e" aria-label="Τέλος επιλογής"></b></div>`);
+    TS.el.appendChild(layer);
+    layer.querySelectorAll('.m-hdl').forEach(hd => hd.addEventListener('pointerdown', onHandleDown));
+  }
+  const ch = TS.idx.ch;
+  layer.classList.toggle('hidden', !ch.length);
+  if (!ch.length) { syncSelBar(); return; }
+  let html = '';
+  for (let i = TS.a; i <= TS.b;) {
+    const li = ch[i].line;
+    let l = ch[i].r, r = ch[i].l;
+    const t = ch[i].t, bt = ch[i].b;
+    for (; i <= TS.b && ch[i].line === li; i++) { l = Math.min(l, ch[i].l); r = Math.max(r, ch[i].r); }
+    html += `<i style="left:${l.toFixed(1)}px;top:${t.toFixed(1)}px;width:${Math.max(3, r - l).toFixed(1)}px;height:${(bt - t).toFixed(1)}px"></i>`;
+  }
+  layer.querySelector('.m-selr').innerHTML = html;
+  const s = ch[TS.a], e = ch[TS.b];
+  const hs = layer.querySelector('.m-hdl-s'), he = layer.querySelector('.m-hdl-e');
+  hs.style.left = s.l + 'px'; hs.style.top = s.b + 'px';
+  he.style.left = e.r + 'px'; he.style.top = e.b + 'px';
+  TS.text = textOf(TS.idx, TS.a, TS.b);
+  syncSelBar();
+}
+function onHandleDown(e) {
+  if (!TS || !TS.idx.ch.length) return;
+  e.preventDefault(); e.stopPropagation();
+  const hd = e.currentTarget;
+  try { hd.setPointerCapture(e.pointerId); } catch { }
+  const v = $('#viewer');
+  const toPage = ev => { const { r, k } = pageScale(TS.el); return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k }; };
+  const ch = TS.idx.ch, start = hd.dataset.h === 's';
+  const c = start ? ch[TS.a] : ch[TS.b];
+  const p0 = toPage(e);
+  // το δάχτυλο είναι κάτω από τη γραμμή: η λαβή «δείχνει» στο κέντρο της γραμμής
+  const off = { x: (start ? c.l : c.r) - p0.x, y: (c.t + c.b) / 2 - p0.y };
+  const fixed = start ? TS.b + 1 : TS.a;   // η άλλη άκρη μένει στη θέση της
+  hd.classList.add('drag');
+  const move = ev => {
+    if (!TS) return;
+    const vr = v.getBoundingClientRect();
+    if (ev.clientY < vr.top + 48) v.scrollTop -= 14; else if (ev.clientY > vr.bottom - 48) v.scrollTop += 14;
+    const p = toPage(ev);
+    const q = caretAt(TS.idx, p.x + off.x, p.y + off.y);
+    if (q < 0) return;
+    let a = Math.min(fixed, q), b = Math.max(fixed, q) - 1;
+    if (b < a) b = a;
+    b = Math.min(b, TS.idx.ch.length - 1);
+    if (a !== TS.a || b !== TS.b) { TS.a = a; TS.b = b; paintSel(); }
+  };
+  const up = () => {
+    hd.classList.remove('drag');
+    hd.removeEventListener('pointermove', move);
+    hd.removeEventListener('pointerup', up);
+    hd.removeEventListener('pointercancel', up);
+  };
+  hd.addEventListener('pointermove', move);
+  hd.addEventListener('pointerup', up);
+  hd.addEventListener('pointercancel', up);
+}
+async function startTextSel(hit) {
   if (!A.S.pages.length) return;
-  await A.setTool('textsel');
+  if (A.S.tool !== 'textsel') await A.setTool('textsel');
   document.body.dataset.mtool = 'textsel';
-  if (at && selectWordAt(at.x, at.y)) { if (navigator.vibrate) navigator.vibrate(15); }
-  else if (!at) toast('Κράτα πατημένο το δάχτυλο πάνω στο κείμενο που θέλεις');
+  if (hit) {
+    const [a, b] = wordAt(hit.idx, hit.i);
+    setSel(hit.el, hit.idx, a, b);
+    if (navigator.vibrate) navigator.vibrate(15);
+  } else toast('Κράτα πατημένο το δάχτυλο πάνω στο κείμενο που θέλεις');
   syncSelBar();
 }
 function endTextSel() {
-  getSelection()?.removeAllRanges();
+  clearSel();
   if (A.S.tool === 'textsel') A.setTool('select');
 }
 async function copyText(t) {
@@ -1076,28 +1244,24 @@ async function copyText(t) {
   let ok = false;
   try { await navigator.clipboard.writeText(t); ok = true; } catch { }
   if (!ok) {
-    // εφεδρικά: αντιγραφή μέσω κρυφού πεδίου (η επιλογή στο PDF ξαναμπαίνει μετά)
-    const keep = getSelection().rangeCount ? getSelection().getRangeAt(0).cloneRange() : null;
+    // εφεδρικά: αντιγραφή μέσω κρυφού πεδίου
     const ta = document.createElement('textarea');
     ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
     document.body.appendChild(ta); ta.select();
     try { ok = document.execCommand('copy'); } catch { }
     ta.remove();
-    if (keep) { getSelection().removeAllRanges(); getSelection().addRange(keep); }
   }
   toast(ok ? 'Αντιγράφηκε στο πρόχειρο' : 'Δεν έγινε η αντιγραφή', ok ? undefined : 'error');
   return ok;
 }
 function selectPageText() {
-  const tl = document.querySelector(`#viewer .page[data-index="${A.S.current}"] .textLayer`);
-  if (!tl || !tl.textContent.trim()) { toast('Η σελίδα δεν έχει κείμενο για επιλογή (ίσως είναι σαρωμένη εικόνα)'); return; }
-  const r = document.createRange();
-  r.selectNodeContents(tl);
-  getSelection().removeAllRanges(); getSelection().addRange(r);
-  syncSelBar();
+  const el = document.querySelector(`#viewer .page[data-index="${A.S.current}"]`);
+  const idx = el ? buildIndex(el) : null;
+  if (!idx || !idx.ch.length) { toast('Η σελίδα δεν έχει κείμενο για επιλογή (ίσως είναι σαρωμένη εικόνα)'); return; }
+  setSel(el, idx, 0, idx.ch.length - 1);
 }
 function searchSelected() {
-  const t = selText().split('\n')[0].slice(0, 120);
+  const t = (TS?.text || '').split('\n')[0].slice(0, 120).trim();
   if (!t) { toast('Δεν έχει επιλεγεί κείμενο'); return; }
   endTextSel();
   const inp = $('#search-input');
@@ -1108,7 +1272,7 @@ function searchSelected() {
 function syncSelBar() {
   const bar = $('#m-tsel');
   if (!bar || A.S.tool !== 'textsel') return;
-  const t = selText();
+  const t = TS?.text || '';
   const info = $('#m-tsel-t');
   if (!t) info.textContent = 'Κράτα πατημένο το δάχτυλο πάνω στο κείμενο';
   else {
@@ -1117,84 +1281,42 @@ function syncSelBar() {
   }
   bar.querySelectorAll('[data-ts="copy"], [data-ts="find"]').forEach(b => { b.disabled = !t; });
 }
-// Όταν η λαβή επιλογής περνά από κενό σημείο της σελίδας, το Chrome/Android «πηδά» και επιλέγει όλο
-// το κείμενο ως το τέλος. Όπως στο PDF.js: ένα αόρατο «τέλος κειμένου» πίσω από τα γράμματα μετακινείται
-// δίπλα στην άκρη της επιλογής που αλλάζει, ώστε το κενό να «κρατά» την επιλογή εκεί που είναι.
-let prevSelRange = null;
-function endDivOf(tl) {
-  let e = tl.querySelector('.endOfContent');
-  if (!e) { e = document.createElement('div'); e.className = 'endOfContent'; tl.appendChild(e); }
-  return e;
-}
-function resetEndDiv(tl) {
-  const e = tl.querySelector('.endOfContent');
-  if (e && e.parentNode !== tl) tl.appendChild(e);
-  if (e) { e.style.width = ''; e.style.height = ''; }
-  tl.classList.remove('selecting');
-}
-function trackSelectionEnd() {
-  const layers = [...document.querySelectorAll('#viewer .textLayer')];
-  const sel = getSelection();
-  if (A.S.tool !== 'textsel' || !sel || !sel.rangeCount) { layers.forEach(resetEndDiv); prevSelRange = null; return; }
-  const range = sel.getRangeAt(0);
-  for (const tl of layers) {
-    if (!tl.firstChild) continue;
-    endDivOf(tl);
-    if (range.intersectsNode(tl)) tl.classList.add('selecting'); else resetEndDiv(tl);
-  }
-  if (range.collapsed) { prevSelRange = range.cloneRange(); return; }
-  // ποια άκρη άλλαξε: αν το τέλος έμεινε ίδιο, κινείται η αρχή
-  const modifyStart = !!prevSelRange && (range.compareBoundaryPoints(Range.END_TO_END, prevSelRange) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prevSelRange) === 0);
-  let anchor = modifyStart ? range.startContainer : range.endContainer;
-  if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
-  if (!modifyStart && range.endOffset === 0) {
-    let guard = 0;
-    do {
-      while (anchor && !anchor.previousSibling) anchor = anchor.parentNode;
-      anchor = anchor?.previousSibling;
-    } while (anchor && !anchor.childNodes.length && ++guard < 500);
-  }
-  const tl = anchor?.parentElement?.closest('.textLayer');
-  if (tl && anchor.parentElement) {
-    const e = endDivOf(tl);
-    if (e !== anchor) {
-      e.style.width = tl.style.width; e.style.height = tl.style.height;
-      anchor.parentElement.insertBefore(e, modifyStart ? anchor : anchor.nextSibling);
-    }
-  }
-  prevSelRange = range.cloneRange();
-}
 function textSelection() {
   const v = $('#viewer');
   let lp = null;
   const cancel = () => { if (lp) { clearTimeout(lp.t); lp = null; } };
-  // παρατεταμένο πάτημα σε κείμενο (εργαλείο «Επιλογή» ή «Χέρι») → επιλογή της λέξης
+  // παρατεταμένο πάτημα σε κείμενο → επιλογή της λέξης· σύντομο πάτημα έξω από τις λαβές → τέλος επιλογής
   v.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'touch' || !e.isPrimary) return;
-    if (A.S.tool !== 'select' && A.S.tool !== 'hand') return;
+    if (e.pointerType !== 'touch' || !e.isPrimary || e.target.closest?.('.m-hdl')) return;
+    const tool = A.S.tool;
+    if (tool !== 'select' && tool !== 'hand' && tool !== 'textsel') return;
     cancel();
     const x = e.clientX, y = e.clientY;
     lp = {
-      x, y, t: setTimeout(() => {
-        lp = null;
-        if (A.S.sel) return;                 // κρατάς ένα σχόλιο ή στοιχείο: εκείνο μετακινείται
-        if (!textSpanAt(x, y)) return;
+      x, y, at: Date.now(), moved: false, t: setTimeout(() => {
+        if (lp) lp.fired = true;
+        if (tool === 'select' && A.S.sel) return;     // κρατάς ένα σχόλιο ή στοιχείο: εκείνο μετακινείται
+        const hit = textHit(x, y);
+        if (!hit) return;
         setTouchGesture(true); setTouchGesture(false);   // σταματά το πλαίσιο επιλογής που είχε ξεκινήσει
-        startTextSel({ x, y });
+        startTextSel(hit);
       }, 480),
     };
   }, true);
-  v.addEventListener('pointermove', e => { if (lp && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) cancel(); }, true);
-  v.addEventListener('pointerup', cancel, true);
-  v.addEventListener('pointercancel', cancel, true);
-  v.addEventListener('scroll', cancel, { passive: true });
+  v.addEventListener('pointermove', e => { if (lp && !lp.fired && Math.hypot(e.clientX - lp.x, e.clientY - lp.y) > 10) { clearTimeout(lp.t); lp.moved = true; } }, true);
+  v.addEventListener('pointerup', e => {
+    const p = lp; cancel();
+    if (!p || p.fired || p.moved || A.S.tool !== 'textsel' || e.target.closest?.('.m-hdl')) return;
+    if (Date.now() - p.at < 350) endTextSel();
+  }, true);
+  v.addEventListener('pointercancel', () => { if (lp) { clearTimeout(lp.t); lp.moved = true; } }, true);
+  v.addEventListener('scroll', () => { if (lp) { clearTimeout(lp.t); lp.moved = true; } }, { passive: true });
   v.addEventListener('touchstart', e => { if (e.touches.length > 1) cancel(); }, { passive: true });
-  document.addEventListener('selectionchange', () => { trackSelectionEnd(); syncSelBar(); });
   $('#m-tsel').addEventListener('click', e => {
     const b = e.target.closest('[data-ts]');
     if (!b) return;
     const k = b.dataset.ts;
-    if (k === 'copy') copyText(selText());
+    if (k === 'copy') copyText(TS?.text || '');
     else if (k === 'page') selectPageText();
     else if (k === 'find') searchSelected();
     else if (k === 'done') endTextSel();
@@ -1348,7 +1470,7 @@ function update() {
   if (!doc) { closeDrawer(); renderHome(); }
   renderFlowBar();
   syncAwake();
-  if (S.tool !== 'textsel') getSelection()?.removeAllRanges?.();
+  if (S.tool !== 'textsel' && TS) clearSel();
   syncSelBar();
 }
 
@@ -1377,6 +1499,7 @@ export function initMobile(api) {
     .observe($('#workspace'), { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(() => { if (!document.body.classList.contains('m-doc')) onDocClosedFlow(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   A.on(w => {
+    if (TS && (w === 'zoom' || w === 'pages' || w === 'doc')) requestAnimationFrame(reattachSel);
     if (w === 'pages' || w === 'doc' || w === 'dirty' || w === 'tool' || w === 'current') update();
     if (w === 'dirty' && !A.S.dirty && A.S.filePath && hasPapyrosSign()) markSigned();
     if (w === 'current') rememberPos();
