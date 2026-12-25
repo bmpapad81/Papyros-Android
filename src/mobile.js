@@ -1117,6 +1117,53 @@ function syncSelBar() {
   }
   bar.querySelectorAll('[data-ts="copy"], [data-ts="find"]').forEach(b => { b.disabled = !t; });
 }
+// Όταν η λαβή επιλογής περνά από κενό σημείο της σελίδας, το Chrome/Android «πηδά» και επιλέγει όλο
+// το κείμενο ως το τέλος. Όπως στο PDF.js: ένα αόρατο «τέλος κειμένου» πίσω από τα γράμματα μετακινείται
+// δίπλα στην άκρη της επιλογής που αλλάζει, ώστε το κενό να «κρατά» την επιλογή εκεί που είναι.
+let prevSelRange = null;
+function endDivOf(tl) {
+  let e = tl.querySelector('.endOfContent');
+  if (!e) { e = document.createElement('div'); e.className = 'endOfContent'; tl.appendChild(e); }
+  return e;
+}
+function resetEndDiv(tl) {
+  const e = tl.querySelector('.endOfContent');
+  if (e && e.parentNode !== tl) tl.appendChild(e);
+  if (e) { e.style.width = ''; e.style.height = ''; }
+  tl.classList.remove('selecting');
+}
+function trackSelectionEnd() {
+  const layers = [...document.querySelectorAll('#viewer .textLayer')];
+  const sel = getSelection();
+  if (A.S.tool !== 'textsel' || !sel || !sel.rangeCount) { layers.forEach(resetEndDiv); prevSelRange = null; return; }
+  const range = sel.getRangeAt(0);
+  for (const tl of layers) {
+    if (!tl.firstChild) continue;
+    endDivOf(tl);
+    if (range.intersectsNode(tl)) tl.classList.add('selecting'); else resetEndDiv(tl);
+  }
+  if (range.collapsed) { prevSelRange = range.cloneRange(); return; }
+  // ποια άκρη άλλαξε: αν το τέλος έμεινε ίδιο, κινείται η αρχή
+  const modifyStart = !!prevSelRange && (range.compareBoundaryPoints(Range.END_TO_END, prevSelRange) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prevSelRange) === 0);
+  let anchor = modifyStart ? range.startContainer : range.endContainer;
+  if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+  if (!modifyStart && range.endOffset === 0) {
+    let guard = 0;
+    do {
+      while (anchor && !anchor.previousSibling) anchor = anchor.parentNode;
+      anchor = anchor?.previousSibling;
+    } while (anchor && !anchor.childNodes.length && ++guard < 500);
+  }
+  const tl = anchor?.parentElement?.closest('.textLayer');
+  if (tl && anchor.parentElement) {
+    const e = endDivOf(tl);
+    if (e !== anchor) {
+      e.style.width = tl.style.width; e.style.height = tl.style.height;
+      anchor.parentElement.insertBefore(e, modifyStart ? anchor : anchor.nextSibling);
+    }
+  }
+  prevSelRange = range.cloneRange();
+}
 function textSelection() {
   const v = $('#viewer');
   let lp = null;
@@ -1142,7 +1189,7 @@ function textSelection() {
   v.addEventListener('pointercancel', cancel, true);
   v.addEventListener('scroll', cancel, { passive: true });
   v.addEventListener('touchstart', e => { if (e.touches.length > 1) cancel(); }, { passive: true });
-  document.addEventListener('selectionchange', () => syncSelBar());
+  document.addEventListener('selectionchange', () => { trackSelectionEnd(); syncSelBar(); });
   $('#m-tsel').addEventListener('click', e => {
     const b = e.target.closest('[data-ts]');
     if (!b) return;

@@ -723,3 +723,5 @@ body.m-doc[data-mtool="textsel"] .m-nav { display: none; }
 .m-tsel-b button .sv { color: var(--accent); }
 .m-tsel-b button[data-ts="copy"]:not(:disabled) { background: var(--accent-soft); font-weight: 600; }
 .m-tsel-b button:disabled { opacity: .4; }
+body.m .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; -webkit-user-select: none; }
+body.m .textLayer.selecting .endOfContent { top: 0; }
