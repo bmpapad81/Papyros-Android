@@ -7,6 +7,7 @@ import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { startScan } from './mobile-scan.js';
 import { setTouchGesture } from './viewer.js';
 import { initUpdates, updatesScreen, currentVersion } from './mobile-update.js';
+window.__mVersion = currentVersion();
 import { initFlows, startFlow, startTask, onDocShownFlow, onDocClosedFlow, renderBar as renderFlowBar, sendScreen, allTasks, subOf, taskEditor, deleteTask } from './mobile-flow.js';
 
 let A;                           // λειτουργίες της εφαρμογής (app.js)

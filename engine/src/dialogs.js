@@ -134,6 +134,7 @@ export async function signatureDialog() {
     </div>
     <div class="tabpane hidden" data-p="type">
       <input class="input sig-text" placeholder="Ονοματεπώνυμο" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
+      <div class="sig-diag hidden" aria-live="off"></div>
       <div class="sig-styles"></div>
       <div class="row"><button class="btn sig-vary">Δημιουργία παραλλαγών</button><span class="muted small">Κάνε κλικ σε όποια σου αρέσει.</span></div>
     </div>
@@ -166,8 +167,32 @@ export async function signatureDialog() {
   // γύρω από το πεδίο σε κάθε πλήκτρο έκαναν το πληκτρολόγιο να χάνει τον συγχρονισμό: το Backspace δεν έσβηνε και
   // οι προεπισκοπήσεις έμεναν σε παλιό κείμενο.
   let gen = 0, shown = null, composing = false;
-  const renderStyles = async (vary) => {
+  // Διάγνωση (κρυφή): 3 γρήγορα πατήματα στην καρτέλα «Πληκτρολόγηση» δείχνουν τι στέλνει το πληκτρολόγιο
+  const diag = wrap.querySelector('.sig-diag');
+  const dlog = [];
+  const D = (msg) => {
+    const t = new Date(); dlog.push(`${String(t.getSeconds()).padStart(2, '0')}.${String(t.getMilliseconds()).padStart(3, '0')} ${msg}`);
+    if (dlog.length > 16) dlog.shift();
+    if (!diag.classList.contains('hidden')) diag.textContent = `Papyros ${window.__mVersion || ''} · ${(navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0]}\n` + dlog.join('\n');
+  };
+  const q = v => JSON.stringify(v);
+  txt.addEventListener('keydown', e => D(`keydown key=${q(e.key)} code=${e.keyCode} comp=${e.isComposing} prevented=${e.defaultPrevented}`));
+  txt.addEventListener('keydown', e => setTimeout(() => { if (e.defaultPrevented) D('  ↳ keydown σταματήθηκε από την εφαρμογή'); }, 0), true);
+  txt.addEventListener('beforeinput', e => D(`beforeinput ${e.inputType} data=${q(e.data)} comp=${e.isComposing}`));
+  txt.addEventListener('input', e => D(`input ${e.inputType} value=${q(txt.value)}`));
+  txt.addEventListener('compositionstart', e => D(`compositionstart ${q(e.data)}`));
+  txt.addEventListener('compositionupdate', e => D(`compositionupdate ${q(e.data)}`));
+  txt.addEventListener('compositionend', e => D(`compositionend ${q(e.data)}`));
+  txt.addEventListener('keyup', e => D(`keyup key=${q(e.key)} code=${e.keyCode} value=${q(txt.value)}`));
+  let taps = [];
+  wrap.querySelector('[data-t="type"]').addEventListener('click', () => {
+    taps = [...taps.filter(t => Date.now() - t < 1500), Date.now()];
+    if (taps.length >= 3) { taps = []; diag.classList.toggle('hidden'); D('διάγνωση ' + (diag.classList.contains('hidden') ? 'κρυφή' : 'ανοιχτή')); }
+  });
+  const renderStyles = (vary) => renderStyles0(vary).catch(e => D('ΣΦΑΛΜΑ προεπισκόπησης: ' + (e?.message || e)));
+  const renderStyles0 = async (vary) => {
     const my = ++gen;
+    D(`σχεδίαση ${my} για ${q(txt.value)}`);
     const name = txt.value.trim() || 'Ονοματεπώνυμο';
     const color = wrap.querySelector('.sig-color').value;
     shown = name + '|' + color;
@@ -188,6 +213,7 @@ export async function signatureDialog() {
     }
     if (my !== gen) return;
     stylesEl.replaceChildren(frag);
+    D(`σχεδίαση ${my} έτοιμη`);
     typedPick = null;
   };
   let tmr;

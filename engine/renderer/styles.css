@@ -620,3 +620,5 @@ html[data-look=clay][data-theme=dark] .btn{box-shadow:3px 3px 8px rgba(0,0,0,.35
 /* Γυάλινο: παράθυρα και μενού σχεδόν αδιαφανή, για να διαβάζονται */
 html[data-look=glass] .modal, html[data-look=glass] .menu, html[data-look=glass] .update-notice { background: rgba(248, 250, 255, .9); backdrop-filter: blur(28px) saturate(1.6); }
 html[data-look=glass][data-theme=dark] .modal, html[data-look=glass][data-theme=dark] .menu, html[data-look=glass][data-theme=dark] .update-notice { background: rgba(26, 30, 50, .92); }
+
+.sig-diag { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #111; color: #9fe8d6; font: 11px/1.35 ui-monospace, monospace; white-space: pre-wrap; word-break: break-all; max-height: 34vh; overflow: auto; }
