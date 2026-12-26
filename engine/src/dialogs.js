@@ -133,7 +133,7 @@ export async function signatureDialog() {
       <div class="row"><label>Χρώμα <select class="sig-color"><option value="#1a237e">Μπλε</option><option value="#111111">Μαύρο</option><option value="#b71c1c">Κόκκινο</option></select></label><button class="btn sig-clear">Καθαρισμός</button></div>
     </div>
     <div class="tabpane hidden" data-p="type">
-      <input class="input sig-text" placeholder="Ονοματεπώνυμο">
+      <input class="input sig-text" placeholder="Ονοματεπώνυμο" autocomplete="off" autocorrect="off" autocapitalize="words" spellcheck="false" enterkeyhint="done">
       <div class="sig-styles"></div>
       <div class="row"><button class="btn sig-vary">Δημιουργία παραλλαγών</button><span class="muted small">Κάνε κλικ σε όποια σου αρέσει.</span></div>
     </div>
@@ -161,25 +161,45 @@ export async function signatureDialog() {
   const txt = wrap.querySelector('.sig-text');
   let typedPick = null;
   const stylesEl = wrap.querySelector('.sig-styles');
+  // Προεπισκοπήσεις: φτιάχνονται εκτός σελίδας και μπαίνουν όλες μαζί στο τέλος. Μια νεότερη σχεδίαση ακυρώνει
+  // την παλιότερη, και τίποτα δεν αλλάζει όσο το πληκτρολόγιο του κινητού «συνθέτει» λέξη. Στο Android, οι αλλαγές
+  // γύρω από το πεδίο σε κάθε πλήκτρο έκαναν το πληκτρολόγιο να χάνει τον συγχρονισμό: το Backspace δεν έσβηνε και
+  // οι προεπισκοπήσεις έμεναν σε παλιό κείμενο.
+  let gen = 0, shown = null, composing = false;
   const renderStyles = async (vary) => {
+    const my = ++gen;
     const name = txt.value.trim() || 'Ονοματεπώνυμο';
     const color = wrap.querySelector('.sig-color').value;
-    stylesEl.innerHTML = '';
+    shown = name + '|' + color;
     await loadSigFonts(name);
+    if (my !== gen) return;
     const list = vary ? Array.from({ length: 10 }, (_, k) => { const b = SIG_STYLES[Math.floor(Math.random() * SIG_STYLES.length)]; return { font: b[1], label: b[0] + ' · παραλλαγή', skew: b[2] - 0.25 + Math.random() * 0.3, size: 52 + Math.random() * 18, wobble: 2 + Math.random() * 5, seed: Math.random() }; })
       : SIG_STYLES.map(([label, f, sk]) => ({ font: f, label, skew: sk, size: 60, wobble: 0 }));
+    const frag = document.createDocumentFragment();
     for (const st of list) {
-      const url = await typedSignature(name, color, st);
+      await new Promise(r => setTimeout(r, 0));   // ανάσα για το πληκτρολόγιο ανάμεσα στις σχεδιάσεις
+      if (my !== gen) return;
+      const url = await typedSignature(name, color, st, true);
       if (!url) continue;
       const b = document.createElement('button');
-      b.className = 'sig-opt'; b.innerHTML = `<img src="${url}" alt=""><small>${escapeXml(st.label)}</small>`;
+      b.className = 'sig-opt'; b.dataset.text = name; b.innerHTML = `<img src="${url}" alt=""><small>${escapeXml(st.label)}</small>`;
       b.addEventListener('click', () => { typedPick = url; stylesEl.querySelectorAll('.sig-opt').forEach(x => x.classList.toggle('on', x === b)); });
-      stylesEl.appendChild(b);
+      frag.appendChild(b);
     }
+    if (my !== gen) return;
+    stylesEl.replaceChildren(frag);
     typedPick = null;
   };
   let tmr;
-  txt.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => renderStyles(false), 250); });
+  const schedule = () => { clearTimeout(tmr); tmr = setTimeout(() => { if (!composing) renderStyles(false); }, 350); };
+  txt.addEventListener('input', schedule);
+  txt.addEventListener('compositionstart', () => { composing = true; });
+  txt.addEventListener('compositionend', () => { composing = false; schedule(); });
+  // δίχτυ ασφαλείας: αν χαθεί κάποιο γεγονός του πληκτρολογίου, οι προεπισκοπήσεις ενημερώνονται ούτως ή άλλως
+  const poll = setInterval(() => {
+    if (!wrap.isConnected) { clearInterval(poll); return; }
+    if (tab === 'type' && !composing && (txt.value.trim() || 'Ονοματεπώνυμο') + '|' + wrap.querySelector('.sig-color').value !== shown) schedule();
+  }, 400);
   wrap.querySelector('.sig-vary').addEventListener('click', () => renderStyles(true));
   wrap.querySelector('.sig-color').addEventListener('change', () => renderStyles(false));
   wrap.querySelector('.sig-file').addEventListener('change', async e => {
@@ -264,8 +284,8 @@ async function loadSigFonts(text) {
   await Promise.all(SIG_STYLES.map(st => document.fonts.load(st[1].replace('{s}', '40'), sample).catch(() => { })));
 }
 const SIG_FONTS = SIG_STYLES.map(x => x[1]);
-async function typedSignature(text, color, st = { font: SIG_FONTS[0], skew: -0.12, size: 60, wobble: 0 }) {
-  await loadSigFonts(text);
+async function typedSignature(text, color, st = { font: SIG_FONTS[0], skew: -0.12, size: 60, wobble: 0 }, fontsReady = false) {
+  if (!fontsReady) await loadSigFonts(text);
   const font = st.font.replace('{s}', Math.round(st.size));
   const c = document.createElement('canvas');
   const g = c.getContext('2d');
