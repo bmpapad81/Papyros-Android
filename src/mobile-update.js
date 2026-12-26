@@ -9,7 +9,7 @@ import { P, native, inOtherScreen } from './platform.js';
 import { escapeXml } from './core.js';
 
 const REPO = 'bmpapad81/papyros-android';
-const DAY = 20 * 3600 * 1000;
+const CHECK_EVERY = 3 * 3600 * 1000;   // έλεγχος σε κάθε άνοιγμα της εφαρμογής, το πολύ κάθε 3 ώρες
 let U;                    // βοηθητικά από το κέλυφος
 let info = { version: __APK_VERSION__, build: 0 };
 let available = null;     // { versionName, versionCode, size, sha256, notes, apkUrl }
@@ -53,7 +53,7 @@ export async function initUpdates(api) {
 async function maybeCheck() {
   if (mode() === 'manual') return;
   const lastCheck = +(U.kv.get('mUpdLast') || 0);
-  if (Date.now() - lastCheck < DAY) { if (available) showBanner(); return; }
+  if (Date.now() - lastCheck < CHECK_EVERY) { if (available) { showBanner(); notify(); } return; }
   await check(false).catch(() => { });
 }
 
@@ -79,8 +79,11 @@ export async function check(manual) {
       available = { ...u, apkUrl: apk.browser_download_url };
       if (!manual && String(u.versionCode) === U.kv.get('mUpdSkip')) return false;
       showBanner();
-      if (manual || mode() === 'ask') (downloaded ? installDialog() : askDialog());
-      else if (mode() === 'auto') autoDownload();
+      if (manual) (downloaded ? installDialog() : askDialog());
+      else {
+        notify();                              // μήνυμα «Υπάρχει διαθέσιμη ενημέρωση»
+        if (mode() === 'auto') autoDownload();  // και λήψη στο παρασκήνιο, για να είναι έτοιμη
+      }
       return true;
     }
     break;   // η πιο πρόσφατη έκδοση δεν είναι νεότερη
@@ -123,6 +126,17 @@ function showBanner() {
   b.onclick = () => (downloaded ? installDialog() : askDialog());
 }
 
+// Μήνυμα «Υπάρχει διαθέσιμη ενημέρωση»: μία φορά την ημέρα για κάθε νέα έκδοση (όχι σε «Μόνο όταν το ζητήσω»)
+function notify() {
+  if (!available || !isNewer(available) || mode() === 'manual') return;
+  if (String(available.versionCode) === U.kv.get('mUpdSkip')) return;
+  if (document.querySelector('.m-dlg') || inOtherScreen()) return;
+  const key = `${available.versionCode}@${new Date().toDateString()}`;
+  if (U.kv.get('mUpdNotified') === key) return;
+  U.kv.set('mUpdNotified', key);
+  downloaded ? installDialog() : askDialog();
+}
+
 // ---------- Παράθυρα ----------
 function dialog(html) {
   const back = U.h(`<div class="m-dlg-back"><section class="m-dlg" role="dialog">${html}</section></div>`);
@@ -135,11 +149,14 @@ function head(title) {
     <small>Papyros ${escapeXml(available.versionName)}${available.size ? ' · ' + fmtMB(available.size) : ''} · έχεις την ${escapeXml(currentVersion())}</small>
     <small>από Babis-Marios Papadopoulos</small></span></div>`;
 }
+const notesHtml = () => {
+  const notes = (available.notes || []).map(n => `<li>${escapeXml(n)}</li>`).join('');
+  return notes ? `<div class="m-dlg-notes"><b>Τι διορθώθηκε και τι νέο υπάρχει</b><ul>${notes}</ul></div>` : '';
+};
 function askDialog() {
   if (!available || document.querySelector('.m-dlg')) return;
-  const notes = (available.notes || []).map(n => `<li>${escapeXml(n)}</li>`).join('');
-  const d = dialog(`${head('Νέα έκδοση διαθέσιμη')}
-    ${notes ? `<div class="m-dlg-notes"><b>Τι νέο υπάρχει</b><ul>${notes}</ul></div>` : ''}
+  const d = dialog(`${head('Υπάρχει διαθέσιμη ενημέρωση')}
+    ${notesHtml()}
     <span class="m-dlg-safe">${U.sv('shield', 18)}Ελέγχεται η υπογραφή πριν την εγκατάσταση.</span>
     <button class="m-btn primary" data-go>Εγκατάσταση τώρα</button>
     <div class="m-two"><button class="m-textbtn" data-later>Αργότερα</button><button class="m-textbtn m-muted" data-skip>Παράλειψη αυτής</button></div>`);
@@ -149,16 +166,18 @@ function askDialog() {
 }
 
 let onProgress = null;
-async function download(progress) {
-  if (busyDl) throw new Error('Η λήψη τρέχει ήδη');
+let dlPromise = null;
+function download(progress) {
+  if (progress) onProgress = progress;
+  if (dlPromise) return dlPromise;            // η λήψη τρέχει ήδη στο παρασκήνιο: συνεχίζει η ίδια
   busyDl = true;
-  onProgress = progress;
-  try {
+  dlPromise = (async () => {
     const { path } = await P.downloadUpdate({ url: available.apkUrl, sha256: available.sha256 || '' });
     downloaded = path;
     U.kv.setJSON('mUpdReady', { versionName: available.versionName, versionCode: available.versionCode, size: available.size, notes: available.notes, sha256: available.sha256, apkUrl: available.apkUrl, path });
     return path;
-  } finally { busyDl = false; onProgress = null; }
+  })().finally(() => { busyDl = false; onProgress = null; dlPromise = null; });
+  return dlPromise;
 }
 
 function downloadDialog() {
@@ -211,7 +230,9 @@ async function install(path, d) {
 function installDialog() {
   if (!available || !downloaded || !isNewer(available) || document.querySelector('.m-dlg')) return;
   const first = U.kv.get('mUpdNeedsTap') === String(available.versionCode);
-  const d = dialog(`${head('Η νέα έκδοση είναι έτοιμη')}
+  const d = dialog(`${head('Υπάρχει διαθέσιμη ενημέρωση')}
+    <span class="m-dlg-info">Έχει ήδη κατέβει και είναι έτοιμη για εγκατάσταση.</span>
+    ${notesHtml()}
     ${first ? `<span class="m-dlg-info">Μία φορά μόνο: το Android θα ζητήσει να επιτρέψεις στο Papyros να εγκαθιστά εφαρμογές. Από εκεί και πέρα οι ενημερώσεις γίνονται μόνες τους.</span>` : ''}
     <button class="m-btn primary" data-go>Εγκατάσταση</button><button class="m-textbtn" data-later>Αργότερα</button>`);
   d.el.querySelector('[data-go]').addEventListener('click', () => install(downloaded, d).catch(e => U.toast(String(e?.message || e), 'error')));
@@ -219,7 +240,7 @@ function installDialog() {
 }
 
 async function autoDownload() {
-  if (busyDl || downloaded) { if (downloaded) installDialog(); return; }
+  if (busyDl || downloaded) return;
   if (wifiOnly()) { const { wifi } = await P.isWifi(); if (!wifi) return; }
   try { await download(null); showBanner(); } catch { }   // η εγκατάσταση γίνεται όταν ο χρήστης φύγει από την εφαρμογή
 }
@@ -237,8 +258,8 @@ export function updatesScreen() {
       <button class="m-btn" data-check>${sv('refresh', 20)}Έλεγχος για νέα έκδοση τώρα</button>
       <h3 class="m-label">ΠΩΣ ΝΑ ΓΙΝΟΝΤΑΙ ΟΙ ΕΝΗΜΕΡΩΣΕΙΣ</h3>
       <div class="m-opts">
-        ${radio('auto', 'Αυτόματα, χωρίς ερώτηση', 'Κατεβαίνει και εγκαθίσταται μόνη της όταν δεν χρησιμοποιείς την εφαρμογή')}
-        ${radio('ask', 'Να με ρωτάει', 'Μία φορά την ημέρα ελέγχει και σε ρωτάει αν υπάρχει νέα έκδοση')}
+        ${radio('auto', 'Αυτόματα', 'Σε ειδοποιεί ότι υπάρχει νέα έκδοση, την κατεβάζει μόνη της και την εγκαθιστά όταν πατήσεις «Εγκατάσταση» ή όταν δεν χρησιμοποιείς την εφαρμογή')}
+        ${radio('ask', 'Να με ρωτάει', 'Σε ειδοποιεί ότι υπάρχει νέα έκδοση και κατεβαίνει μόνο αν πατήσεις «Εγκατάσταση»')}
         ${radio('manual', 'Μόνο όταν το ζητήσω', 'Κανένας αυτόματος έλεγχος')}
       </div>
       <div class="m-card-box"><label class="m-switch"><span>Λήψη μόνο με Wi-Fi<small>Για να μη χαλάει τα δεδομένα του κινητού</small></span><input type="checkbox" id="u-wifi" ${wifiOnly() ? 'checked' : ''}><i></i></label></div>

@@ -165,7 +165,7 @@ export async function signatureDialog() {
     const name = txt.value.trim() || 'Ονοματεπώνυμο';
     const color = wrap.querySelector('.sig-color').value;
     stylesEl.innerHTML = '';
-    await Promise.all(['SigAlegreya', 'SigGaramond', 'SigAdvent', 'SigComfortaa', 'SigDidot', 'PapyrosSign'].map(f => document.fonts.load(`italic 40px "${f}"`, 'Αα').catch(() => { })));
+    await loadSigFonts(name);
     const list = vary ? Array.from({ length: 10 }, (_, k) => { const b = SIG_STYLES[Math.floor(Math.random() * SIG_STYLES.length)]; return { font: b[1], label: b[0] + ' · παραλλαγή', skew: b[2] - 0.25 + Math.random() * 0.3, size: 52 + Math.random() * 18, wobble: 2 + Math.random() * 5, seed: Math.random() }; })
       : SIG_STYLES.map(([label, f, sk]) => ({ font: f, label, skew: sk, size: 60, wobble: 0 }));
     for (const st of list) {
@@ -241,22 +241,31 @@ function trimCanvas(c) {
   return o.toDataURL('image/png');
 }
 
-// 10 στυλ γραφής: 6 ενσωματωμένες γραμματοσειρές με ελληνικά και 4 χειρογράφου των Windows
+// 10 στυλ γραφής, όλα με ενσωματωμένες γραμματοσειρές (δουλεύουν και χωρίς ίντερνετ).
+// Γλώσσες: λατινικά (και με τόνους: πολωνικά, τουρκικά, ρουμανικά, αλβανικά κ.ά.), ελληνικά (και πολυτονικά),
+// κυριλλικά (ρωσικά, βουλγαρικά, ουκρανικά, σερβικά κ.ά.) και βιετναμέζικα. Όπου μια γραμματοσειρά δεν έχει
+// κάποια γράμματα (π.χ. η Caveat δεν έχει ελληνικά), τα παίρνει από την επόμενη στη σειρά.
+// Για άλλες γραφές (αραβικά, εβραϊκά, κινέζικα κ.λπ.) χρησιμοποιείται η γραμματοσειρά του κινητού.
 const SIG_STYLES = [
-  ['Κλασική πλάγια', 'italic {s}px "PapyrosSign", serif', -0.05],
+  ['Κλασική πλάγια', 'italic {s}px "PapyrosSign", "SigGaramond", serif', -0.05],
   ['Καλλιγραφική', 'italic 500 {s}px "SigAlegreya", "PapyrosSign", serif', -0.08],
   ['Garamond', 'italic {s}px "SigGaramond", "PapyrosSign", serif', -0.06],
-  ['Λεπτή μοντέρνα', 'italic 300 {s}px "SigAdvent", sans-serif', -0.12],
+  ['Λεπτή μοντέρνα', 'italic 300 {s}px "SigAdvent", "SigAlegreya", sans-serif', -0.12],
   ['Στρογγυλή', '{s}px "SigComfortaa", sans-serif', -0.22],
-  ['Διδότ', '{s}px "SigDidot", serif', -0.28],
-  ['Segoe Script', '{s}px "Segoe Script", "SigAlegreya", cursive', -0.02],
-  ['Segoe Print', '{s}px "Segoe Print", "SigComfortaa", cursive', -0.06],
-  ['Ink Free', '{s}px "Ink Free", "SigAdvent", cursive', -0.08],
-  ['Gabriola', '{s}px "Gabriola", "SigGaramond", serif', -0.1],
+  ['Διδότ', '{s}px "SigDidot", "SigGaramond", serif', -0.28],
+  ['Χειρόγραφη', '500 {s}px "SigCaveat", "SigAlegreya", cursive', -0.04],
+  ['Γρήγορη γραφή', '500 {s}px "SigCaveat", "SigAdvent", cursive', -0.2],
+  ['Πένα', '{s}px "SigMarck", "SigGaramond", cursive', -0.02],
+  ['Πένα πλάγια', '{s}px "SigMarck", "SigAlegreya", cursive', -0.16],
 ];
+// φορτώνει από κάθε γραμματοσειρά τα κομμάτια που χρειάζονται για αυτό το κείμενο (ανάλογα με τη γλώσσα)
+async function loadSigFonts(text) {
+  const sample = (text || '') + 'Αα';
+  await Promise.all(SIG_STYLES.map(st => document.fonts.load(st[1].replace('{s}', '40'), sample).catch(() => { })));
+}
 const SIG_FONTS = SIG_STYLES.map(x => x[1]);
 async function typedSignature(text, color, st = { font: SIG_FONTS[0], skew: -0.12, size: 60, wobble: 0 }) {
-  await document.fonts.load('64px "PapyrosSign"').catch(() => { });
+  await loadSigFonts(text);
   const font = st.font.replace('{s}', Math.round(st.size));
   const c = document.createElement('canvas');
   const g = c.getContext('2d');

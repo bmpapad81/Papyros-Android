@@ -1475,6 +1475,49 @@ function textSelection() {
   });
 }
 
+// ---------- Μετακίνηση επιλεγμένου στοιχείου με το δάχτυλο ----------
+// Μετά την τοποθέτηση, η υπογραφή (ή εικόνα, σφραγίδα, σχόλιο) είναι επιλεγμένη. Η επιφάνεια της σελίδας
+// έχει «touch-action: pan» για να κυλάει, και ο Chrome αγνοεί το touch-action σε στοιχεία μέσα σε SVG.
+// Έτσι, όταν έσερνες την υπογραφή, το Android άρχιζε να κυλάει τη σελίδα και ακύρωνε τη μετακίνηση μετά
+// από λίγα pixel. Λύση: ένα αόρατο HTML «πιάσιμο» (foreignObject) με «touch-action: none» ακριβώς πάνω από το
+// επιλεγμένο στοιχείο. Τα γεγονότα του περνούν κανονικά στη μηχανή (στο ίδιο SVG), οπότε το στοιχείο
+// μετακινείται ή αλλάζει μέγεθος. Η υπόλοιπη σελίδα κυλάει κανονικά και με δύο δάχτυλα γίνεται μεγέθυνση.
+const SVGNS = 'http://www.w3.org/2000/svg';
+function placeGrab(svg) {
+  const old = svg.querySelector(':scope > foreignObject.m-grab');
+  const boxes = A.S.tool === 'select' && A.S.sel ? svg.querySelectorAll('g.sel .sel-box, g.sel .sel-handle') : [];
+  if (!boxes.length) { old?.remove(); return; }
+  const sr = svg.getBoundingClientRect();
+  const k = sr.width / (svg.width.baseVal.value || sr.width) || 1;
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const el of boxes) {
+    const r = el.getBoundingClientRect();
+    x1 = Math.min(x1, r.left); y1 = Math.min(y1, r.top); x2 = Math.max(x2, r.right); y2 = Math.max(y2, r.bottom);
+  }
+  const pad = 12;
+  const g = [(x1 - sr.left) / k - pad, (y1 - sr.top) / k - pad, (x2 - x1) / k + 2 * pad, (y2 - y1) / k + 2 * pad].map(v => v.toFixed(1));
+  if (old && old.getAttribute('x') === g[0] && old.getAttribute('y') === g[1] && old.getAttribute('width') === g[2] && old.getAttribute('height') === g[3] && svg.lastElementChild === old) return;
+  old?.remove();
+  const fo = document.createElementNS(SVGNS, 'foreignObject');
+  fo.setAttribute('class', 'm-grab');
+  fo.setAttribute('x', g[0]); fo.setAttribute('y', g[1]); fo.setAttribute('width', g[2]); fo.setAttribute('height', g[3]);
+  const d = document.createElement('div');
+  d.style.cssText = 'width:100%;height:100%;touch-action:none;-webkit-tap-highlight-color:transparent';
+  fo.appendChild(d);
+  svg.appendChild(fo);
+}
+let grabRaf = 0;
+function syncSelTouch() {
+  if (grabRaf) return;
+  grabRaf = requestAnimationFrame(() => { grabRaf = 0; document.querySelectorAll('#viewer .page svg.overlay').forEach(placeGrab); });
+}
+function grabWatch() {
+  // η μηχανή ξαναζωγραφίζει την επιφάνεια συχνά (π.χ. σε κάθε κίνηση): το «πιάσιμο» ξαναμπαίνει από πάνω
+  new MutationObserver(muts => {
+    if (muts.some(m => m.target.nodeType === 1 && m.target.matches?.('svg.overlay') && ![...m.addedNodes].every(n => n.classList?.contains('m-grab')))) syncSelTouch();
+  }).observe($('#viewer'), { childList: true, subtree: true });
+}
+
 // ---------- Κατασκευή ----------
 function build() {
   const app = $('#app');
@@ -1645,12 +1688,14 @@ export function initMobile(api) {
   wrapModebar();
   gestures();
   textSelection();
+  grabWatch();
   onBackButton(() => onBack());
   // παρακολούθηση οθόνης (αρχική ↔ έγγραφο)
   new MutationObserver(() => { update(); if (document.body.classList.contains('m-doc')) onDocShown(); else resumeKey = null; })
     .observe($('#workspace'), { attributes: true, attributeFilter: ['class'] });
   new MutationObserver(() => { if (!document.body.classList.contains('m-doc')) onDocClosedFlow(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   A.on(w => {
+    if (w === 'selection' || w === 'tool' || w === 'anns' || w === 'anns-changed') syncSelTouch();
     if (TS && (w === 'zoom' || w === 'pages' || w === 'doc')) requestAnimationFrame(reattachSel);
     if (w === 'pages' || w === 'doc' || w === 'dirty' || w === 'tool' || w === 'current') update();
     if (w === 'dirty' && !A.S.dirty && A.S.filePath && hasPapyrosSign()) markSigned();
